@@ -13,7 +13,7 @@ Steps:
 
    ```bash
    export CW_AGENT_COMMAND="claude -p --permission-mode acceptEdits {{input}}"
-   export CW_AGENT_MODEL="claude-opus-4-8"   # optional; the agent picks otherwise
+   export CW_AGENT_MODEL="claude-opus-5-6"   # optional; the agent picks otherwise
    # acceptEdits lets the headless reviewer WRITE its verdict file; without it the
    # review runs but the verdict can't be persisted and the flow fails closed at
    # [3/3]. The reviewer CLI must also be logged in (claude auth login).
