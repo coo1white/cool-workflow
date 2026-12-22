@@ -9,7 +9,7 @@ import { acquireDriveLock, loadRun, saveRun } from "./run-store.js";
 import { acceptResult, prepareWorker } from "./worker.js";
 import { commitRun } from "./commit.js";
 import { writeReport } from "./report.js";
-import { driveTtyClaimPath, runAgent } from "./execution-backend/agent.js";
+import { DRIVE_TTY_CLAIM, MAX_TIMER_MS, runAgent } from "./execution-backend/agent.js";
 import { phaseProgressLine } from "./term.js";
 import { reporter } from "./reporter.js";
 /** Progress goes to stderr: on for a TTY, CW_DRIVE_PROGRESS=0/1 forces it. */
@@ -36,11 +36,11 @@ function startTicker(label, alive) {
         return () => { };
     const started = Date.now();
     const timer = setInterval(() => {
-        if (fs.existsSync(driveTtyClaimPath()))
+        if (fs.existsSync(DRIVE_TTY_CLAIM))
             return;
         const now = Date.now();
         emitProgress(`  … ${label} still working — ${sinceText(now - started)}${quietNote(alive, now)}`);
-    }, interval);
+    }, Math.min(interval, MAX_TIMER_MS));
     timer.unref();
     return () => clearInterval(timer);
 }

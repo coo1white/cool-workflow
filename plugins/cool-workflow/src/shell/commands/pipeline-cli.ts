@@ -80,6 +80,7 @@ export async function askRun(args: Record<string, unknown>): Promise<AskResult> 
   const existingRunId = typeof args.run === "string" ? args.run : typeof args.runId === "string" ? args.runId : "";
   const resume = flagOn(args.resume);
   if (resume && !existingRunId) throw new Error("--resume needs --run <run-id>: cw --resume --run <run-id>");
+  const agentConfig = resolveAgentConfig(args); // refuses a bad one before a run is made
   if (process.stdin.isTTY && !existingRunId && !(typeof args.question === "string" && args.question.trim())) {
     const answer = await promptForQuestion();
     if (answer) args.question = answer;
@@ -94,7 +95,7 @@ export async function askRun(args: Record<string, unknown>): Promise<AskResult> 
   } else {
     run = planFresh(args);
   }
-  const result = await drive(run.id, run.cwd, { agentConfig: resolveAgentConfig(args), reopenParked: resume });
+  const result = await drive(run.id, run.cwd, { agentConfig, reopenParked: resume });
 
   let hint: string | undefined;
   if (!result.agentConfigured) {

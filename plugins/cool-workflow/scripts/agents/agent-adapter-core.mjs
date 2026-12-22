@@ -154,7 +154,8 @@ function createRenderer(opts = {}) {
     if (claimed) { try { fs.unlinkSync(claimFile); } catch { /* already gone */ } claimed = false; }
   };
   // Cursor hygiene: ALWAYS restore on exit / Ctrl-C / kill, even on crash.
-  const onSignal = (sig) => { stop(); process.exit(sig === "SIGINT" ? 130 : 143); };
+  // End by the signal itself, not process.exit: the vendor's pid record stays, and CW stops the vendor.
+  const onSignal = (sig) => { stop(); process.kill(process.pid, sig); };
   if (interactive) {
     process.once("exit", restoreCursor);
     process.once("SIGINT", onSignal);
