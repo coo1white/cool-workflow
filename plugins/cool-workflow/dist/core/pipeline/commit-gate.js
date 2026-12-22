@@ -32,7 +32,7 @@ export function commitGateErrors(task, result, deps) {
             errors.push({ code: "commit-verifier-evidence-past-end", message: `${name} cites a line past the end of its file: ${pastEnd.path}:${pastEnd.line} (${pastEnd.path} has ${pastEnd.lines} lines)` });
         }
     }
-    const receipts = receiptIdsIn(evidence);
+    const receipts = receiptIdsIn([...evidence, ...result.findings.flatMap((f) => f.evidence)]);
     const refused = receipts.length ? deps.refusedReceipts(receipts) : [];
     if (refused.length) {
         errors.push({ code: "commit-verifier-receipt-refused", message: `${name} cites a receipt CW cannot accept: ${refused[0].reason}. Next: ${refused[0].next}` });

@@ -108,6 +108,16 @@ assert.ok(fs.existsSync(path.join(runDir, "receipts", `${passed.id}.json`)), "th
 const report = fs.readFileSync(path.join(runDir, "report.md"), "utf8");
 assert.match(report, new RegExp(`- receipt:${passed.id} — verified by receipt ${passed.id} \\(exit 0 at ${head.slice(0, 7)}\\)`));
 assert.match(report, /## Check Receipts/);
+// The same with backticks and a note: the note is no part of the id.
+const noted = json(drive(`\`receipt:${passed.id}\` the tests pass`));
+assert.equal(noted.status, "complete");
+assert.ok(fs.readFileSync(path.join(repo, ".cw", "runs", noted.runId, "report.md"), "utf8").includes(`- \`receipt:${passed.id}\` the tests pass — verified by receipt ${passed.id} (exit 0`));
+// Backticks round the citation change nothing: it is checked, and the report says so.
+{
+  const out = json(drive(`\`receipt:${passed.id}\``));
+  assert.equal(out.status, "complete");
+  assert.match(fs.readFileSync(path.join(repo, ".cw", "runs", out.runId, "report.md"), "utf8"), new RegExp(`- \`receipt:${passed.id}\` — verified by receipt ${passed.id} `));
+}
 
 // 5. The bundle carries the receipt and still verifies offline.
 const bundle = cw(["report", "bundle", goodOut.runId, "--output", path.join(work, "good.cwrun.json")], { cwd: repo, env });
@@ -140,6 +150,7 @@ function refused(evidence, reason, next) {
   return out;
 }
 refused(`receipt:${failed.id}`, /shows the check failed \(exit 1/, /Next: cw check -- .+ fail\.mjs/);
+refused(`receipt:${passed.id} and receipt:${failed.id}`, /shows the check failed \(exit 1/, /Next: cw check -- .+ fail\.mjs/);
 refused("receipt:rc-0000000000000000", /receipt rc-0000000000000000 was not found in .cw\/receipts/, /Next: cw check list/);
 
 fs.writeFileSync(path.join(repo, "pass.mjs"), 'console.log("2 tests passed");\n');

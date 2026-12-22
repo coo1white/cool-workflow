@@ -374,9 +374,10 @@ the job of the host's sandbox.
 
 ### Citing a receipt
 
-A result cites a receipt as evidence: `receipt:<id>`. When the result is
-taken in, and again at the commit, CW checks each cited receipt against
-the code as it is now. It refuses unless all of these hold, in this order:
+A result cites a receipt as evidence: `receipt:<id>`, at the top of the
+result or inside one finding. When the result is taken in, and again at the
+commit, CW checks each cited receipt against the code as it is now. It
+refuses unless all of these hold, in this order:
 
 ```text
 receipt-not-found  no .cw/receipts/<id>.json        Next: cw check list
@@ -414,10 +415,13 @@ A worker's `result.md` is data. CW refuses it, and tries the worker again,
 when:
 
 - `result.md` is a symlink, or resolves outside the worker's folder;
-- a `cw:result` block in it is not valid JSON;
+- its last `cw:result` block is not valid JSON (one cut short is not), or
+  is null, a number or a text;
+- it names a `cw:result` block, but none starts on a line of its own;
 - a task that needs evidence cites none that is grounded (a `path:line`
   locator, a URL, or a `namespace:value` token, not free text);
-- a P0, P1 or P2 finding has no grounded evidence of its own;
+- a P0, P1 or P2 finding has no grounded evidence of its own (in a finding
+  that is one sentence, the words critical, high and medium count too);
 - a repository review cites mostly CW's own `.cw/` run files;
 - a cited receipt fails a check in [Citing a receipt](#citing-a-receipt);
 - the verdict cites a file that is not on disk, or a line past its end.
@@ -462,7 +466,11 @@ commit-verifier-receipt-refused
 `commit-verifier-evidence-unresolvable` and
 `commit-verifier-evidence-past-end` follow
 `CW_REQUIRE_RESOLVABLE_EVIDENCE` (on by default): a file locator must name
-a file on disk, and a `path:line` or `path:a-b` locator a line inside it.
+a file on disk, and a `path:line`, `path:a-b` or `path:a,b` locator lines inside it.
+Lines start at 1. `path:line:col` is read as `path:line`, and `path#L3` or
+`path#L3-L5` as `path:3` or `path:3-5`. Backticks round a locator, or a note
+after `path:line`, do not hide it from these checks; `host.com:443 is up`
+and `tests/unit:46 passed` name no file.
 The reason reads `Verifier task <id> cites a line past the end of its
 file: <path>:<line> (<path> has <n> lines)`. The same checks run when the
 verdict's result is taken in, so a bad citation is retried and parked
@@ -708,10 +716,15 @@ cw -q "..." --agent-command "node <path>/my-agent.js {{input}} {{result}}"
   `{"schemaVersion": 1, "taskId", "phase", "priorResults": [...]}`, the
   accepted result of each task in an earlier phase. It is written only
   when the command names it. Stdin is closed.
-- **Work.** Write the answer to `{{result}}` and exit 0. CW reads a fenced
-  `cw:result` JSON block (`{"summary": ..., "findings": [...],
+- **Work.** Write the answer to `{{result}}` and exit 0. CW reads the last
+  fenced `cw:result` JSON block (`{"summary": ..., "findings": [...],
   "evidence": [...]}`), or else plain Markdown whose first line is the
   summary.
+  An `evidence` entry is text; an object with `file` (or `path`) and
+  `line` is read as `file:line`. What its other keys cite is read too, but
+  not a `quote`, `code`, `text`, `note` or the like. With no `evidence`, CW takes the locators in the
+  text; a bare name such as `README.md` counts only when there is no
+  `path:line`, folder path or URL.
 - **Report.** The agent may print one JSON line on stdout, in UTF-8, with
   `"model"` (and `"usage"`). Without it the run records `unreported`. CW
   never fills the model in from `--agent-model` and never checks the claim.

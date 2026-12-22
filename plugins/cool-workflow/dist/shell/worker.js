@@ -43,8 +43,9 @@ function priorFindingsSection(prior) {
         catch {
             return [];
         }
+        // `stream: true` leaves out a character the cut fell inside of.
         if (Buffer.byteLength(text, "utf8") > PRIOR_RESULT_MAX_BYTES)
-            text = `${text.slice(0, PRIOR_RESULT_MAX_BYTES)}\n\n[prior result truncated to ${PRIOR_RESULT_MAX_BYTES} bytes]`;
+            text = `${new TextDecoder().decode(Buffer.from(text).subarray(0, PRIOR_RESULT_MAX_BYTES), { stream: true })}\n\n[prior result truncated to ${PRIOR_RESULT_MAX_BYTES} bytes]`;
         blocks.push("", `----- BEGIN PRIOR RESULT: ${entry.taskId} (${entry.phase}) -----`, text, `----- END PRIOR RESULT: ${entry.taskId} -----`);
     }
     if (!blocks.length)
@@ -130,7 +131,7 @@ export function acceptResult(run, task, files, input) {
             throw new Error(`Task ${task.id} finding ${finding.id} severity ${finding.severity} requires grounded evidence (a path-like locator, URL, or namespace:value token)`);
         }
     }
-    const receipts = receiptIdsIn(result.evidence);
+    const receipts = receiptIdsIn([...result.evidence, ...result.findings.flatMap((f) => f.evidence)]);
     if (receipts.length) {
         const receiptIo = createRequire(import.meta.url)("./receipt-io.js");
         const refused = receiptIo.checkCitedReceipts(run, receipts);

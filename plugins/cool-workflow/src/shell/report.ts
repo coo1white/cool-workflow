@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { WorkflowRun } from "../core/state/types.js";
 import { updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
-import { isVerdictTaskId } from "../core/trust/evidence-grounding.js";
+import { isVerdictTaskId, receiptIdsIn } from "../core/trust/evidence-grounding.js";
 import { reportToHtml } from "../core/format/report-html.js";
 import { verifyTelemetryLedger } from "./telemetry-ledger-io.js";
 
@@ -75,7 +75,7 @@ function loadReceiptIo(): typeof import("./receipt-io.js") {
 }
 
 function receiptNote(run: WorkflowRun, ref: string): string {
-  return ref.startsWith("receipt:") ? ` — ${loadReceiptIo().pinnedReceiptNote(run.paths.runDir, ref.slice("receipt:".length))}` : "";
+  return receiptIdsIn([ref]).map((id) => ` — ${loadReceiptIo().pinnedReceiptNote(run.paths.runDir, id)}`).join("");
 }
 
 /** The answer as data: the completed verdict/synthesis task's id, summary
@@ -83,16 +83,19 @@ function receiptNote(run: WorkflowRun, ref: string): string {
 export function reportAnswer(run: WorkflowRun): { taskId: string; summary: string; evidence: string[] } | null {
   const verdict = run.tasks.find((task) => isVerdictTaskId(task.id) && task.status === "completed");
   if (!verdict || !verdict.resultPath || !fs.existsSync(verdict.resultPath)) return null;
-  const envelope = normalizeResultEnvelope(fs.readFileSync(verdict.resultPath, "utf8"));
-  if (!envelope.summary.trim()) return null;
-  return { taskId: verdict.id, summary: envelope.summary.trim(), evidence: envelope.evidence };
+  try {
+    const { summary, evidence } = normalizeResultEnvelope(fs.readFileSync(verdict.resultPath, "utf8"));
+    return summary.trim() ? { taskId: verdict.id, summary: summary.trim(), evidence } : null;
+  } catch {
+    return null; // a block that does not read; the body still shows under ## Results
+  }
 }
 
 function renderAnswer(run: WorkflowRun): string[] {
   const answer = reportAnswer(run);
   if (!answer) return [];
   const lines = ["## Answer", "", answer.summary, ""];
-  if (answer.evidence.length) lines.push("Evidence:", "", ...answer.evidence.map((ref) => `- ${ref}${receiptNote(run, ref)}`), "");
+  if (answer.evidence.length) lines.push("Evidence:", "", ...answer.evidence.map((ref) => `- ${oneLine(ref)}${receiptNote(run, ref)}`), "");
   lines.push(`Full result: ## Results, ### ${answer.taskId}`, "");
   return lines;
 }
