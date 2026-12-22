@@ -1,15 +1,8 @@
-// core/util/cli-args.ts — argv helpers (required, optionalArg, wantsJson,
+// core/util/cli-args.ts — argv helpers (optionalArg, wantsJson,
 // flagOn, cwdArg) and THE one agent-command parser (CW_AGENT_COMMAND,
 // --agent-command, agent-config.json "command", builtin:<name>): split on
 // white space, NEVER shell-interpreted. Pure.
 import * as path from "node:path";
-/** Require a positional/option value or fail with a copy-pasteable recovery tip. */
-export function required(value, label) {
-    if (!value) {
-        throw new Error(`Missing ${label}.\n  Tip: find run ids with "cw run list" or create one with "cw quickstart"`);
-    }
-    return value;
-}
 /** Normalize an optional CLI arg to a trimmed non-empty string, else undefined. */
 export function optionalArg(value) {
     return typeof value === "string" && value.trim() ? value.trim() : undefined;

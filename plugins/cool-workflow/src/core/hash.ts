@@ -16,18 +16,6 @@ export function sha256Bytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** `sha256:` + the first 32 hex, over a sorted copy of `values`. */
-export function fingerprintStrings(values: string[]): string {
-  const hash = createHash("sha256");
-  hash.update(JSON.stringify([...values].sort()));
-  return `sha256:${hash.digest("hex").slice(0, 32)}`;
-}
-
-/** `sha256:` + 64 hex, over key-sorted JSON. */
-export function stableHash(value: unknown): string {
-  return `sha256:${createHash("sha256").update(stableStringify(value)).digest("hex")}`;
-}
-
 /** JSON with recursively sorted keys. A top-level `undefined` gives
  *  `undefined`, as plain JSON.stringify does. */
 export function stableStringify(value: unknown): string {
@@ -66,12 +54,4 @@ export function telemetryStableStringify(value: unknown): string {
         `${JSON.stringify(key)}:${telemetryStableStringify((value as Record<string, unknown>)[key])}`
     );
   return `{${entries.join(",")}}`;
-}
-
-/** The trust-audit event form: a JSON round trip first drops keys whose
- *  value is `undefined`, so a hash taken in memory equals one taken after a
- *  reload from disk. The caller strips `eventHash` itself. */
-export function eventHashInput(value: unknown): string {
-  const roundTripped = JSON.parse(JSON.stringify(value));
-  return stableStringify(roundTripped);
 }

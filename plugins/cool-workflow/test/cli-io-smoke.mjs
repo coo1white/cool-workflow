@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // cli-io-smoke: the shared CLI io helpers extracted from command-surface.ts into
 // src/cli/io.ts. Pin their behaviour so the god-object extraction stays exact.
-// required/optionalArg/wantsJson moved to core/util/cli-args.ts
-// (architecture-review P2) — see core/util/cli-args-requiredoptionalargwantsjson.test.mjs
+// optionalArg/wantsJson moved to core/util/cli-args.ts
+// (architecture-review P2) — see core/util/cli-args-optionalargwantsjson.test.mjs
 // for their coverage. Only printJson (and styledHelp, untested here) still
 // live in cli/io.ts.
 

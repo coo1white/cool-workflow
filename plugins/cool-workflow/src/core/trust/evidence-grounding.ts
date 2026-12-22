@@ -117,36 +117,3 @@ export function lineCitedPastEnd(evidence: unknown, baseDirs: string[], ops: Pat
   }
   return null;
 }
-
-/** The cited lines (1-indexed) of a file locator, or undefined; never
- *  made up. */
-export function extractEvidenceContent(
-  locator: string,
-  baseDirs: string[],
-  ops: PathOps,
-  readFile: (p: string) => string | undefined
-): string | undefined {
-  const shape = classify(locator);
-  if (shape.kind !== "file" || !shape.pathPart) return undefined;
-  // ":<n>" and ":<n>-<m>", as LINE_SUFFIX_RE accepts; else a range would
-  // fall through to the head of the file.
-  const lineMatch = locator.match(/:(\d+)(?:-(\d+))?$/);
-  const lineNum = lineMatch ? Number(lineMatch[1]) : undefined;
-  const lineEnd = lineMatch && lineMatch[2] ? Number(lineMatch[2]) : undefined;
-  const candidatePath = ops.isAbsolute(shape.pathPart)
-    ? shape.pathPart
-    : baseDirs.filter(Boolean).map((base) => ops.resolve(base, shape.pathPart as string)).find((p) => ops.exists(p));
-  if (!candidatePath) return undefined;
-  const content = readFile(candidatePath);
-  if (content === undefined) return undefined;
-  if (lineNum && lineNum > 0) {
-    const lines = content.split("\n");
-    if (lineEnd !== undefined) {
-      // A backwards or out-of-range span gives undefined.
-      if (lineEnd < lineNum || lineNum > lines.length) return undefined;
-      return lines.slice(lineNum - 1, Math.min(lineEnd, lines.length)).join("\n") || undefined;
-    }
-    return lines[lineNum - 1] || undefined;
-  }
-  return content.slice(0, 200);
-}
