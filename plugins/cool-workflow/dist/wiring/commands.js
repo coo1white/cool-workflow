@@ -46,10 +46,8 @@ export const COMMANDS = [
                 const opened = view.reportOpenCli(runId, options);
                 return { json: opened, text: `${opened.path}\n` };
             }
-            if (options.show)
-                return { json: view.reportWriteCli(runId, options), text: view.reportShowText(runId, options) };
             const written = view.reportWriteCli(runId, options);
-            return { json: written, text: `${written.path}\n` };
+            return { json: written, text: options.show ? view.reportText(written.path) : `${written.path}\n` };
         },
     },
     {

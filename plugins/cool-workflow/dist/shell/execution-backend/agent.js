@@ -6,51 +6,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { agentCommandArgv, messageOf, NETWORK_ENV_NAMES, substituteAgentArg } from "../../core/util/cli-args.js";
-import { buildChildEnv, CW_NEVER_FORWARD_ENV } from "./local.js";
+import { CW_NEVER_FORWARD_ENV } from "./local.js";
 const PROVIDER_KEY_ENV_RE = /^(CW_|ANTHROPIC_|CLAUDE_|OPENAI_|GEMINI_|DEEPSEEK_|CODEX_|GOOGLE_|COHERE_|MISTRAL_|OLLAMA_|AZURE_|AWS_)/i;
 /** PATH and HOME, provider-key and proxy env, and USER (a vendor CLI reads it
  *  to find its own login in headless mode). Never a CW secret. */
 export function buildAgentChildEnv(baseEnv = process.env) {
-    const env = buildChildEnv(baseEnv);
-    const forwarded = [];
-    for (const key of Object.keys(baseEnv)) {
-        if (CW_NEVER_FORWARD_ENV.has(key))
-            continue;
-        if (PROVIDER_KEY_ENV_RE.test(key) || NETWORK_ENV_NAMES.has(key)) {
-            env[key] = baseEnv[key];
-            forwarded.push(key);
-        }
-    }
-    if (baseEnv.USER !== undefined && env.USER === undefined) {
-        env.USER = baseEnv.USER;
-        forwarded.push("USER");
-    }
-    return { env, forwarded };
-}
-const SECRET_FLAGS = new Set(["--api-key", "--apikey", "--token", "--key", "--secret", "--password", "--auth", "--bearer"]);
-/** Redact secrets from recorded args: the value after a secret flag, an
- *  inline `--x-key=...`, or a token that looks like a credential. */
-export function stripSecretArgs(args) {
-    const out = [];
-    for (let i = 0; i < args.length; i++) {
-        const arg = String(args[i]);
-        if (SECRET_FLAGS.has(arg.toLowerCase())) {
-            out.push(arg);
-            if (i + 1 < args.length) {
-                out.push("<redacted>");
-                i++;
-            }
-            continue;
-        }
-        const inline = arg.match(/^(--?[A-Za-z][\w-]*(?:key|token|secret|password|auth|bearer)[\w-]*)=.*/i);
-        if (inline)
-            out.push(`${inline[1]}=<redacted>`);
-        else if (/^(sk-|ghp_|gho_|github_pat_|xox[abpr]-|Bearer\s)/.test(arg) || (arg.length >= 32 && /^[A-Za-z0-9_-]{32,}$/.test(arg)))
-            out.push("<redacted>");
-        else
-            out.push(arg);
-    }
-    return out;
+    const passes = (key) => ["PATH", "HOME", "USER"].includes(key) || PROVIDER_KEY_ENV_RE.test(key) || NETWORK_ENV_NAMES.has(key);
+    return Object.fromEntries(Object.entries(baseEnv).filter(([key]) => passes(key) && !CW_NEVER_FORWARD_ENV.has(key)));
 }
 export function parseAgentReport(stdout) {
     const text = String(stdout || "").trim();
@@ -158,11 +120,10 @@ export function runAgent(config, job) {
     }
     catch { /* an earlier try's; diagnostics never break the run */ }
     const args = rawArgs.map((arg) => substituteAgentArg(arg, subst));
-    const recorded = stripSecretArgs(args);
     const timeoutMs = Math.min(config.timeoutMs && config.timeoutMs > 0 ? config.timeoutMs : 600000, MAX_TIMER_MS);
     const pidFile = path.join(os.tmpdir(), `cw-agent-vendor-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.pid`);
-    const env = { ...buildAgentChildEnv().env, CW_AGENT_VENDOR_PIDFILE: pidFile, ...(job.streamStderr ? { CW_DRIVE_TTY_CLAIM: DRIVE_TTY_CLAIM } : {}) };
-    const done = (fields) => ({ exitCode: null, stdout: "", command: binary, args: recorded, ...fields });
+    const env = { ...buildAgentChildEnv(), CW_AGENT_VENDOR_PIDFILE: pidFile, ...(job.streamStderr ? { CW_DRIVE_TTY_CLAIM: DRIVE_TTY_CLAIM } : {}) };
+    const done = (fields) => ({ exitCode: null, stdout: "", ...fields });
     return new Promise((resolve) => {
         let child;
         try {

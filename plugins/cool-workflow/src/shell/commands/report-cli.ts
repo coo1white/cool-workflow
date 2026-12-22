@@ -1,8 +1,8 @@
 // shell/commands/report-cli.ts — `cw report bundle` and `cw report verify-bundle`.
 
 import * as path from "node:path";
-import { cwdArg, optionalArg } from "../../core/util/cli-args.js";
-import { exportRun, verifyReportBundle, ReportBundleVerification } from "../run-export.js";
+import { cwdArg, optionalArg, pathFrom } from "../../core/util/cli-args.js";
+import { exportRun, verifyReportBundle, ReportBundleVerification, VerifyReportBundleOptions } from "../run-export.js";
 import { loadRun } from "../run-store.js";
 import { repoFolder } from "../fs-atomic.js";
 import { bold, checkGlyph } from "../term.js";
@@ -19,6 +19,17 @@ export interface ReportBundleResult {
 
 const SYSTEM_DIRS = /^\/(etc|bin|sbin|usr|Library|System|Applications|boot|dev|proc|sys|root|var\/log|var\/run)\//;
 
+/** The checking flags both commands take. */
+function verifyOptions(args: Record<string, unknown>, base: string): VerifyReportBundleOptions {
+  const extractReportTo = optionalArg(args["extract-report"] || args.extractReport || args.extractReportTo);
+  return {
+    pubkey: args.pubkey ?? args.pubKey ?? args.publicKey,
+    extractReportTo: extractReportTo ? path.resolve(base, extractReportTo) : undefined,
+    strictSignatures: Boolean(args["strict-signatures"] || args.strictSignatures || args.strictSigs),
+    requireSignatures: Boolean(args["require-signatures"] || args.requireSignatures || args.requireSigs),
+  };
+}
+
 export function reportBundleCli(runId: string, args: Record<string, unknown>): ReportBundleResult {
   if (!runId) throw new Error("report bundle requires a run id (cw report bundle <run-id>)");
   const base = cwdArg(args);
@@ -34,13 +45,7 @@ export function reportBundleCli(runId: string, args: Record<string, unknown>): R
   // and travels with the export.
   const trustKeyArg = args["with-trust-key"] ?? args.withTrustKey ?? args.trustKey ?? args.pubkey ?? (process.env.CW_AGENT_ATTEST_PUBKEY?.trim() || undefined);
   const exported = exportRun(run, outputPath, { trustPublicKey: trustKeyArg });
-  const extractReportTo = optionalArg(args["extract-report"] || args.extractReport || args.extractReportTo);
-  const verification = verifyReportBundle(exported.path, {
-    pubkey: args.pubkey ?? args.pubKey ?? args.publicKey,
-    extractReportTo: extractReportTo ? path.resolve(base, extractReportTo) : undefined,
-    strictSignatures: Boolean(args["strict-signatures"] || args.strictSignatures || args.strictSigs),
-    requireSignatures: Boolean(args["require-signatures"] || args.requireSignatures || args.requireSigs),
-  });
+  const verification = verifyReportBundle(exported.path, verifyOptions(args, base));
   return {
     schemaVersion: 1,
     runId,
@@ -56,21 +61,11 @@ export function reportVerifyBundleCli(args: Record<string, unknown>): ReportBund
   const base = cwdArg(args);
   const archive = optionalArg(args.archive || args.path || args.file || args.bundle);
   if (!archive) throw new Error("report verify-bundle requires a bundle path (positional, --archive, --path, --file, or --bundle)");
-  const extractReportTo = optionalArg(args["extract-report"] || args.extractReport || args.extractReportTo);
-  return verifyReportBundle(path.resolve(base, archive), {
-    cwd: base,
-    pubkey: args.pubkey ?? args.pubKey ?? args.publicKey,
-    extractReportTo: extractReportTo ? path.resolve(base, extractReportTo) : undefined,
-    strictSignatures: Boolean(args["strict-signatures"] || args.strictSignatures || args.strictSigs),
-    requireSignatures: Boolean(args["require-signatures"] || args.requireSignatures || args.requireSigs),
-  });
+  return verifyReportBundle(path.resolve(base, archive), { ...verifyOptions(args, base), cwd: base });
 }
 
-/** `cw report verify-bundle`'s human render (default; `--json` prints
- *  `ReportBundleVerification` verbatim instead). Mirrors `doctor`'s
- *  checks-list-then-verdict shape (`shell/doctor.ts`'s
- *  `formatDoctorReport`) — verify-bundle is a flat set of pass/fail
- *  checks on one already-sealed archive. */
+/** `cw report verify-bundle`'s human render: each check, then the verdict
+ *  (`--json` prints `ReportBundleVerification` instead). */
 export function formatReportVerifyBundle(r: ReportBundleVerification): string {
   const lines: string[] = [bold(`cw report verify-bundle ${r.archivePath}`), ""];
   const checks: Array<[boolean, string]> = [
@@ -78,7 +73,7 @@ export function formatReportVerifyBundle(r: ReportBundleVerification): string {
     [r.telemetryVerified, "telemetry hash chain verifies"],
     [r.reportFindingsVerified, "report.md matches every signed result"],
   ];
-  for (const [ok, label] of checks) lines.push(`  ${checkGlyph(ok ? "ok" : "fail")} ${label}`);
+  for (const [ok, label] of checks) lines.push(`  ${checkGlyph(ok)} ${label}`);
   const sigDetail = r.signatureKeyProvided
     ? `${r.signaturesReverified}/${r.signaturesChecked} signature(s) reverified (key source: ${r.trustKeySource})`
     : "no public key available — signatures not checked";
@@ -96,7 +91,7 @@ export function formatReportVerifyBundle(r: ReportBundleVerification): string {
     }
   }
   lines.push("");
-  lines.push(`${checkGlyph(r.ok ? "ok" : "fail")} ${r.ok ? "bundle verifies" : "bundle verification FAILED"}`);
+  lines.push(`${checkGlyph(r.ok)} ${r.ok ? "bundle verifies" : "bundle verification FAILED"}`);
   return lines.join("\n");
 }
 
@@ -104,12 +99,10 @@ export function formatReportVerifyBundle(r: ReportBundleVerification): string {
  *  to put it elsewhere. A pipe keeps the JSON. */
 export function formatReportBundle(json: unknown): string {
   const r = json as ReportBundleResult;
-  const rel = path.relative(process.cwd(), r.archivePath);
-  const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : r.archivePath;
   return [
     formatReportVerifyBundle(r.verification),
     "",
-    `Bundle saved to: ${shown}`,
+    `Bundle saved to: ${pathFrom(process.cwd(), r.archivePath)}`,
     `  To save it somewhere else: cw report bundle ${r.runId} --output <file>`,
     r.ok ? `  Next: send the file; anyone can check it with: cw report verify-bundle ${path.basename(r.archivePath)}` : "  Do not send it: it did not pass the checks above.",
   ].join("\n");

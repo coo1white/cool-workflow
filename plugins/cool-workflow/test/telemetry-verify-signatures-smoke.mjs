@@ -87,7 +87,7 @@ function verify(run, args = {}) {
     attested: v.attested,
     unattested: v.unattested,
     absent: v.absent,
-    signatureKeyProvided: sig.keyProvided,
+    signatureKeyProvided: Boolean(trustPublicKey),
     signaturesChecked: sig.checked,
     signaturesReverified: sig.reverified,
     signaturesFailed: sig.failed,

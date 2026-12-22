@@ -3,7 +3,6 @@
 // throws; the drive retries or parks the task with that message.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createRequire } from "node:module";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
 import { evidenceFilePath, isGroundedEvidence, isVerdictTaskId, receiptIdsIn, requireResolvableEvidence } from "../core/trust/evidence-grounding.js";
 import { resolveTrustPublicKey, verifyTelemetryAttestation } from "../core/trust/telemetry-attestation.js";
@@ -11,7 +10,7 @@ import { sha256 } from "../core/hash.js";
 import { stableCompare } from "../core/util/collate.js";
 import { isContainedPath, readInside, replaceFile, safeFileName, writeJson } from "./fs-atomic.js";
 import { appendTelemetryAttestation } from "./telemetry-ledger-io.js";
-import { runLineCitedPastEnd, unresolvedRunFileEvidence } from "./commit.js";
+import { checkReceipts, runLineCitedPastEnd, unresolvedRunFileEvidence } from "./commit.js";
 import { parseAgentReport } from "./execution-backend/agent.js";
 const PRIOR_RESULT_MAX_BYTES = 200_000;
 /** Every earlier-phase task's accepted result, by id. Fail closed: none at
@@ -131,8 +130,7 @@ export function acceptResult(run, task, files, input) {
     }
     const receipts = receiptIdsIn([...result.evidence, ...result.findings.flatMap((f) => f.evidence)]);
     if (receipts.length) {
-        const receiptIo = createRequire(import.meta.url)("./receipt-io.js");
-        const refused = receiptIo.checkCitedReceipts(run, receipts);
+        const refused = checkReceipts(run, receipts);
         if (refused.length)
             throw new Error(`Task ${task.id} cites a receipt CW cannot accept: ${refused[0].reason}. Next: ${refused[0].next}`);
     }

@@ -1,7 +1,5 @@
 // core/format/help.ts — the `cw help` front page and `cw help <verb>`.
 // Pure text. Command rows use a 2-space indent; notes use 4 spaces.
-/** The "More commands" line, in this order. */
-export const MORE_COMMANDS_TOKENS = ["report", "check"];
 export function formatHelp() {
     const lines = [
         "Cool Workflow",
@@ -31,7 +29,7 @@ export function formatHelp() {
         "  -grok                  Use Grok agent",
         "",
         "More commands",
-        `  ${MORE_COMMANDS_TOKENS.join("|")}`,
+        "  report|check",
         "",
         "    Run  cw help <command>  for one command's subcommands and descriptions.",
     ];
@@ -41,7 +39,7 @@ export function formatHelp() {
  *  unknown verb gets soft text, never a throw. */
 export function formatCommandHelp(verb, suggestCommand, commands) {
     const rows = commands
-        .filter((row) => row.path[0] === verb && !row.hidden)
+        .filter((row) => row.path[0] === verb)
         .map((row) => ({ command: `cw ${(row.helpPath ?? row.path).join(" ")}`, summary: row.summary, flags: row.flags }))
         .sort((a, b) => (a.command < b.command ? -1 : a.command > b.command ? 1 : 0));
     if (!rows.length) {

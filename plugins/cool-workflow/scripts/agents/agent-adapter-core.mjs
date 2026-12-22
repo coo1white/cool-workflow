@@ -87,10 +87,8 @@ function colorOn(env, stderr) {
   if (env.TERM === "dumb") return false;
   return Boolean(stderr.isTTY);
 }
-// Behaviorally IDENTICAL to src/shell/term.ts truncate() — the two copies exist only because the wrapper
-// is a self-contained plain-JS "config" (no import of the TS build). cli-render-smoke cross-checks
-// them on shared cases so this invariant cannot silently drift: maxWidth<=0 → ""; a string that fits
-// returns the ORIGINAL text (ANSI intact); otherwise stripped + sliced + "…".
+// Cut text to max columns (cli-render-smoke holds the cases): max<=0 → ""; a string that fits returns
+// the ORIGINAL text (ANSI intact); otherwise stripped + sliced + "…".
 function truncate(text, max) {
   if (max <= 0) return "";
   const chars = [...String(text).replace(ANSI_RE, "")];
@@ -625,7 +623,7 @@ export {
   sparkleFor,
   FRAME_MS,
   fmtLiveElapsed, // the live row's whole-second clock: exported so cli-render-smoke can hold it
-  truncate, // exported only so cli-render-smoke can assert it stays identical to term.ts truncate()
+  truncate, // exported only so cli-render-smoke can hold it
   toolLabel, // `ToolName(compactArg)` — shared by the claude wrapper so the label format can't drift
   summarizeToolResult, // `⎿` result summary — shared so vendors derive it identically
   parseJsonLines,

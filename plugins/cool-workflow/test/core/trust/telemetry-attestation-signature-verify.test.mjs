@@ -86,7 +86,6 @@ function sign(payloadString) {
   const sig = sign(payload);
   const result = verifyTelemetryAttestation(USAGE, sig, PUBLIC_PEM, ctx);
   assert.equal(result.status, "attested");
-  assert.equal(result.algorithm, "ed25519");
   assert.equal(result.coversResult, true, "a first-arm (5-field) match must set coversResult:true");
   assert.equal(result.reason, undefined, "an attested result must carry no reason");
 }

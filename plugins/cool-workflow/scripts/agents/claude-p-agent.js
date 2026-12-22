@@ -18,10 +18,9 @@
 // diagnostics stay off stdout, and vendor-specific stream parsing lives HERE in
 // the wrapper (policy), not in CW's core (which only forwards, never parses).
 //
-// READ-ONLY by design: claude gets NO Write tool; the architecture-review app
-// declares the `readonly` sandbox profile. This wrapper (the transport) writes
-// the single result.md artifact itself, so the worker completes without granting
-// the model file-write access.
+// READ-ONLY by design: claude gets NO Write tool (--allowedTools below; CW adds
+// no sandbox). This wrapper (the transport) writes the single result.md artifact
+// itself, so the worker completes without granting the model file-write access.
 //
 // Point CW at it (from plugins/cool-workflow/), or use the `builtin:claude` alias:
 //   CW_AGENT_COMMAND="node $(pwd)/scripts/agents/claude-p-agent.js {{input}} {{result}}"

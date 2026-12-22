@@ -20,10 +20,6 @@ export function isGroundedEvidence(raw) {
     const value = plain(raw);
     return PATH_SEP_RE.test(value) || FILE_EXT_RE.test(value.replace(LINE_SUFFIX_RE, "")) || NAMESPACE_TOKEN_RE.test(value);
 }
-/** An evidence array passes the gate if at least one entry is grounded. */
-export function hasGroundedEvidence(evidence) {
-    return Array.isArray(evidence) && evidence.some((entry) => isGroundedEvidence(entry));
-}
 /** The file path a locator points at (without any `:line` suffix), or null when
  *  the locator is a URL, an opaque namespace token, or free text. */
 export function evidenceFilePath(raw) {
@@ -37,12 +33,7 @@ export function isVerdictTaskId(taskId) {
 /** On by default: file locators must exist on disk.
  *  `CW_REQUIRE_RESOLVABLE_EVIDENCE=0` checks shape only. */
 export function requireResolvableEvidence(env = process.env) {
-    const raw = env.CW_REQUIRE_RESOLVABLE_EVIDENCE;
-    if (raw === undefined || raw === null || raw === "")
-        return true;
-    if (/^(0|false|no|off)$/i.test(raw))
-        return false;
-    return true;
+    return !/^(0|false|no|off)$/i.test(env.CW_REQUIRE_RESOLVABLE_EVIDENCE ?? "");
 }
 function classify(raw) {
     const value = plain(raw).replace(NOTE_RE, "$1");
@@ -68,24 +59,19 @@ export function receiptIdsIn(evidence) {
 }
 /** The file on disk. A path with a space in it may stand after some words ("the
  *  page in src/a.ts:3"): it is tried whole, then from each of its last words. */
-function findFile(part, baseDirs, exists, isAbsolute, resolvePath) {
-    const words = part.split(/(?<=\s)/).slice(-8);
-    return [part, ...words.map((_, i) => words.slice(i).join(""))].flatMap((p) => (isAbsolute(p) ? [p] : baseDirs.filter(Boolean).map((base) => resolvePath(base, p)))).find(exists);
-}
-/** Resolve one locator against base dirs (strict mode only). */
-export function resolveEvidenceLocator(raw, baseDirs, exists, isAbsolute, resolvePath) {
-    const shape = classify(raw);
-    if (shape.kind === "url")
-        return "external";
-    if (shape.kind !== "file" || !shape.pathPart)
-        return "opaque";
-    return findFile(shape.pathPart, baseDirs, exists, isAbsolute, resolvePath) === undefined ? "unresolved" : "resolved";
+function findOnDisk(pathPart, baseDirs, ops) {
+    const words = pathPart.split(/(?<=\s)/).slice(-8);
+    const names = [pathPart, ...words.map((_, i) => words.slice(i).join(""))];
+    return names.flatMap((p) => (ops.isAbsolute(p) ? [p] : baseDirs.filter(Boolean).map((base) => ops.resolve(base, p)))).find((p) => ops.exists(p));
 }
 /** In strict mode, the file locators not found on disk. */
 export function unresolvedFileEvidence(evidence, baseDirs, ops, env = process.env) {
     if (!requireResolvableEvidence(env) || !Array.isArray(evidence))
         return [];
-    return evidence.map((entry) => String(entry)).filter((entry) => resolveEvidenceLocator(entry, baseDirs, ops.exists, ops.isAbsolute, ops.resolve) === "unresolved");
+    return evidence.map(String).filter((entry) => {
+        const file = evidenceFilePath(entry);
+        return file !== null && !findOnDisk(file, baseDirs, ops);
+    });
 }
 export function lineCitedPastEnd(evidence, baseDirs, ops, readFile) {
     if (!Array.isArray(evidence))
@@ -94,8 +80,8 @@ export function lineCitedPastEnd(evidence, baseDirs, ops, readFile) {
         const shape = classify(String(entry ?? ""));
         if (shape.kind !== "file" || !shape.pathPart || !shape.lines)
             continue;
-        const found = findFile(shape.pathPart, baseDirs, ops.exists, ops.isAbsolute, ops.resolve);
-        const content = found === undefined ? undefined : readFile(found);
+        const file = findOnDisk(shape.pathPart, baseDirs, ops);
+        const content = file && readFile(file);
         if (content === undefined)
             continue;
         const lines = content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);

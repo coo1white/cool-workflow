@@ -3,9 +3,6 @@
 
 import type { CommandRow } from "../command.js";
 
-/** The "More commands" line, in this order. */
-export const MORE_COMMANDS_TOKENS: string[] = ["report", "check"];
-
 export function formatHelp(): string {
   const lines: string[] = [
     "Cool Workflow",
@@ -35,20 +32,18 @@ export function formatHelp(): string {
     "  -grok                  Use Grok agent",
     "",
     "More commands",
-    `  ${MORE_COMMANDS_TOKENS.join("|")}`,
+    "  report|check",
     "",
     "    Run  cw help <command>  for one command's subcommands and descriptions.",
   ];
   return `${lines.join("\n")}\n`;
 }
 
-export type SuggestCommandFn = (input: string) => string | undefined;
-
 /** `cw help <verb>`: the verb's rows sorted and padded, then any flags. An
  *  unknown verb gets soft text, never a throw. */
-export function formatCommandHelp(verb: string, suggestCommand: SuggestCommandFn, commands: readonly CommandRow[]): string {
+export function formatCommandHelp(verb: string, suggestCommand: (input: string) => string | undefined, commands: readonly CommandRow[]): string {
   const rows = commands
-    .filter((row) => row.path[0] === verb && !row.hidden)
+    .filter((row) => row.path[0] === verb)
     .map((row) => ({ command: `cw ${(row.helpPath ?? row.path).join(" ")}`, summary: row.summary, flags: row.flags }))
     .sort((a, b) => (a.command < b.command ? -1 : a.command > b.command ? 1 : 0));
   if (!rows.length) {

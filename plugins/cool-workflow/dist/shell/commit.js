@@ -16,11 +16,11 @@ export function readGitHead(cwd) {
         return undefined;
     }
 }
-const PATH_OPS = { exists: fs.existsSync, isAbsolute: path.isAbsolute, resolve: (base, rel) => path.resolve(base, rel) };
+const PATH_OPS = { exists: fs.existsSync, isAbsolute: path.isAbsolute, resolve: path.resolve };
 /** One base-dir set (run cwd, process cwd, run dir) for the verdict accept
  *  check and the commit gate, so the two cannot disagree on a locator. */
 function baseDirs(run) {
-    return Array.from(new Set([run.cwd, process.cwd(), run.paths.runDir]));
+    return [...new Set([run.cwd, process.cwd(), run.paths.runDir])];
 }
 export function unresolvedRunFileEvidence(run, evidence) {
     return unresolvedFileEvidence(evidence, baseDirs(run), PATH_OPS);
@@ -28,29 +28,23 @@ export function unresolvedRunFileEvidence(run, evidence) {
 export function runLineCitedPastEnd(run, evidence) {
     return lineCitedPastEnd(evidence, baseDirs(run), PATH_OPS, (p) => (fs.statSync(p).isFile() ? fs.readFileSync(p, "utf8") : undefined));
 }
-export class CommitGateError extends Error {
-    code;
-    constructor(code, message) {
-        super(message);
-        this.name = "CommitGateError";
-        this.code = code;
-    }
+/** The cited receipts CW refuses. Only a run that cites one loads receipt-io. */
+export function checkReceipts(run, ids) {
+    const receiptIo = createRequire(import.meta.url)("./receipt-io.js");
+    return receiptIo.checkCitedReceipts(run, ids);
 }
 /** Gate on the verdict task's accepted result, then write the snapshot and
- *  append the commit. Throws CommitGateError when the gate refuses. */
+ *  append the commit. Throws when the gate refuses. */
 export function commitRun(run, reason, now = new Date().toISOString()) {
     const verdict = verdictTask(run);
     if (verdict) {
         const errors = commitGateErrors(verdict, verdict.result, {
             unresolvedFileEvidence: (evidence) => unresolvedRunFileEvidence(run, evidence),
             linePastEnd: (evidence) => runLineCitedPastEnd(run, evidence),
-            refusedReceipts: (ids) => {
-                const receiptIo = createRequire(import.meta.url)("./receipt-io.js");
-                return receiptIo.checkCitedReceipts(run, ids);
-            },
+            refusedReceipts: (ids) => checkReceipts(run, ids),
         });
         if (errors.length)
-            throw new CommitGateError(errors[0].code, errors.map((e) => e.message).join("; "));
+            throw new Error(errors.map((e) => e.message).join("; "));
     }
     const id = formatCommitId(run.commits.length + 1);
     const snapshotPath = path.join(run.paths.commitsDir, `${id}.json`);

@@ -11,20 +11,21 @@ import {
   BLOCKED_NO_AGENT,
   countCompleted,
   countParked,
-  DEFAULT_SCHEDULING_POLICY,
   DriveStep,
   finalDriveStatus,
   hopRetryLine,
   makeStep,
+  MAX_ATTEMPTS,
   reopenableParkedTaskIds,
   retryOrPark,
-  SchedulingPolicy,
   selectRoundTasks,
   spawningAgentLine,
   concurrentRoundLine,
   AliveJob,
   quietNote,
   sinceText,
+  tasksOf,
+  terminalCommit,
   terminalStep,
   TERMINAL_COMMIT_REASON,
   updatePhaseStatuses,
@@ -36,13 +37,11 @@ import { commitRun } from "./commit.js";
 import { writeReport } from "./report.js";
 import { AgentDelegationConfig, AgentOutcome, DRIVE_TTY_CLAIM, MAX_TIMER_MS, runAgent } from "./execution-backend/agent.js";
 import { phaseProgressLine } from "./term.js";
-import { reporter } from "./reporter.js";
 
 export interface DriveOptions {
   agentConfig: AgentDelegationConfig;
   /** `--resume --run`: run each parked task again with a fresh retry budget. */
   reopenParked?: boolean;
-  policy?: Partial<SchedulingPolicy>;
 }
 
 export interface DriveResult {
@@ -68,7 +67,7 @@ function progressEnabled(): boolean {
 }
 
 function emitProgress(message: string): void {
-  if (progressEnabled()) reporter.progress(`[drive] ${message}`);
+  if (progressEnabled()) process.stderr.write(`[drive] ${message}\n`);
 }
 
 function shouldStreamAgentStderr(): boolean {
@@ -92,28 +91,19 @@ function startTicker(label: string, alive: readonly AliveJob[]): () => void {
   return () => clearInterval(timer);
 }
 
+/** Reports the first phase with work left, once, and each phase that is done, once. */
 function phaseProgress(): (run: WorkflowRun) => void {
   const announced = new Set<string>();
-  let active: string | undefined;
   return (run) => {
     for (const phase of run.phases) {
-      const ids = new Set(phase.taskIds);
-      const tasks = run.tasks.filter((t) => ids.has(t.id));
+      const tasks = tasksOf(run, phase);
       if (!tasks.length) continue;
       const done = tasks.filter((t) => t.status === "completed").length;
+      const complete = done === tasks.length;
       const label = phase.name.charAt(0).toUpperCase() + phase.name.slice(1);
-      if (done >= tasks.length) {
-        if (!announced.has(phase.id)) {
-          announced.add(phase.id);
-          emitProgress(phaseProgressLine(label, done, tasks.length, process.stderr));
-        }
-        continue;
-      }
-      if (phase.id !== active) {
-        active = phase.id;
-        emitProgress(phaseProgressLine(label, done, tasks.length, process.stderr));
-      }
-      return;
+      if (!announced.has(`${phase.id} ${complete}`)) emitProgress(phaseProgressLine(label, done, tasks.length, process.stderr));
+      announced.add(`${phase.id} ${complete}`);
+      if (!complete) return;
     }
   };
 }
@@ -122,29 +112,29 @@ const STOP_SIGNALS: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
 const STOP_EXIT: Record<string, number> = { SIGINT: 130, SIGTERM: 143 };
 
 /** A failed hop: count the attempt, then retry (task stays running) or park. */
-function hop(run: WorkflowRun, task: RunTask, reason: string, policy: SchedulingPolicy, now: string, timedOutMs?: number): DriveStep {
-  const decided = retryOrPark(task.attempts || 0, policy, reason, timedOutMs);
+function hop(run: WorkflowRun, task: RunTask, reason: string, now: string, timedOutMs?: number): DriveStep {
+  const decided = retryOrPark(task.attempts || 0, reason, timedOutMs);
   task.attempts = decided.attempts;
   const fields = { runId: run.id, taskId: task.id, phase: task.phase, backendId: "agent", attempts: decided.attempts };
-  if (decided.status === "parked") {
-    const message = decided.parkedReason || reason;
+  if (decided.parkedReason) {
+    const message = decided.parkedReason;
     task.status = "failed";
     task.errors = [...(task.errors || []), { code: AGENT_PARKED_CODE, message, at: now }];
     return makeStep("park", "parked", { ...fields, reason: message });
   }
   task.errors = [...(task.errors || []), { code: "agent-delegation-retry", message: reason, at: now }];
-  emitProgress(hopRetryLine(task.id, task.phase, reason, decided.attempts, policy, timedOutMs));
+  emitProgress(hopRetryLine(task.id, task.phase, reason, decided.attempts));
   return makeStep("fulfill", "failed", { ...fields, reason });
 }
 
-function settle(run: WorkflowRun, task: RunTask, files: WorkerFiles, outcome: AgentOutcome, options: DriveOptions, policy: SchedulingPolicy): DriveStep {
+function settle(run: WorkflowRun, task: RunTask, files: WorkerFiles, outcome: AgentOutcome, options: DriveOptions): DriveStep {
   const now = new Date().toISOString();
-  if (!outcome.ok) return hop(run, task, `agent hop failed: ${outcome.reason}`, policy, now, outcome.timedOutMs);
-  if (!fs.existsSync(files.resultPath)) return hop(run, task, "agent produced no result.md", policy, now);
+  if (!outcome.ok) return hop(run, task, `agent hop failed: ${outcome.reason}`, now, outcome.timedOutMs);
+  if (!fs.existsSync(files.resultPath)) return hop(run, task, "agent produced no result.md", now);
   try {
     acceptResult(run, task, files, { stdout: outcome.stdout, attestPublicKey: options.agentConfig.attestPublicKey, now });
   } catch (error) {
-    return hop(run, task, `result.md rejected: ${messageOf(error)}`, policy, now);
+    return hop(run, task, `result.md rejected: ${messageOf(error)}`, now);
   }
   return makeStep("accept", "ok", { runId: run.id, taskId: task.id, phase: task.phase, backendId: "agent", handleKind: "process", reportedModel: task.model });
 }
@@ -153,7 +143,7 @@ let waitNoteShown = false;
 
 /** One round: start the selected tasks' agents together, then settle each
  *  in plan order and save once. */
-async function driveRound(run: WorkflowRun, tasks: RunTask[], options: DriveOptions, policy: SchedulingPolicy): Promise<DriveStep[]> {
+async function driveRound(run: WorkflowRun, tasks: RunTask[], options: DriveOptions): Promise<DriveStep[]> {
   const stream = tasks.length === 1 && shouldStreamAgentStderr();
   const jobs = tasks.map((task) => {
     task.status = "running";
@@ -178,13 +168,9 @@ async function driveRound(run: WorkflowRun, tasks: RunTask[], options: DriveOpti
           runId: run.id,
           taskId: task.id,
           phase: task.phase,
-          workerId: files.workerId,
-          workerDir: files.workerDir,
-          inputPath: files.inputPath,
-          resultPath: files.resultPath,
+          ...files,
           prompt: task.prompt,
           cwd: run.cwd,
-          priorResults: files.priorResults,
           streamStderr: stream,
           onOutput: () => {
             alive[i].lastOutputAt = Date.now();
@@ -197,23 +183,20 @@ async function driveRound(run: WorkflowRun, tasks: RunTask[], options: DriveOpti
   } finally {
     stopTicker();
   }
-  const steps = jobs.map(({ task, files }, i) => settle(run, task, files, outcomes[i], options, policy));
+  const steps = jobs.map(({ task, files }, i) => settle(run, task, files, outcomes[i], options));
   updatePhaseStatuses(run);
   saveRun(run);
   return steps;
 }
 
 export async function drive(runId: string, cwd: string, options: DriveOptions): Promise<DriveResult> {
-  const policy: SchedulingPolicy = { ...DEFAULT_SCHEDULING_POLICY, ...(options.policy || {}) };
   let run = loadRun(runId, cwd);
   const release = acquireDriveLock(run);
   const steps: DriveStep[] = [];
   const reopened: string[] = [];
   let interruptedBy: NodeJS.Signals | undefined;
-  let hits = 0;
   const onSignal = (signal: NodeJS.Signals): void => {
-    hits += 1;
-    if (hits > 1) {
+    if (interruptedBy) {
       emitProgress(`received a second ${signal} — exiting immediately`);
       process.exit(STOP_EXIT[signal] ?? 1);
     }
@@ -237,14 +220,14 @@ export async function drive(runId: string, cwd: string, options: DriveOptions): 
     if (!configured) {
       steps.push(makeStep("blocked", "blocked", { runId, reason: BLOCKED_NO_AGENT }));
     } else {
-      for (let guard = 0; guard < run.tasks.length * (policy.maxAttempts + 1) + 4; guard++) {
+      for (let guard = 0; guard < run.tasks.length * (MAX_ATTEMPTS + 1) + 4; guard++) {
         if (interruptedBy) {
           steps.push(makeStep("blocked", "blocked", { runId, reason: `drive interrupted by ${interruptedBy} — resume: cw --resume --run ${runId}` }));
           break;
         }
         const tasks = selectRoundTasks(run, autoWidth(run));
         if (tasks.length) {
-          steps.push(...(await driveRound(run, tasks, options, policy)));
+          steps.push(...(await driveRound(run, tasks, options)));
           progress(run);
           continue;
         }
@@ -268,7 +251,7 @@ export async function drive(runId: string, cwd: string, options: DriveOptions): 
     writeReport(run);
     const parkedWorkers = countParked(run);
     const status = finalDriveStatus({ completedWorkers: countCompleted(run), plannedWorkers: run.tasks.length, lastStepStatus: steps[steps.length - 1]?.status, parkedWorkers });
-    const commit = run.commits.find((c) => c.reason.startsWith(TERMINAL_COMMIT_REASON));
+    const commit = terminalCommit(run);
     return {
       schemaVersion: 1,
       runId,

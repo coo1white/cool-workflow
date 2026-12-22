@@ -43,12 +43,11 @@ export function safeFileName(value: string): string {
 }
 
 /** A run id names one folder under .cw/runs: one safe segment, never `.`/`..`. */
-export function assertSafeRunId(value: unknown, context = "run id"): string {
-  if (typeof value !== "string" || value.length === 0) throw new Error(`Invalid ${context}: expected a non-empty string`);
+export function assertSafeRunId(value: unknown): void {
+  if (typeof value !== "string" || value.length === 0) throw new Error("Invalid run id: expected a non-empty string");
   if (!/^[A-Za-z0-9._:-]+$/.test(value) || value === "." || value === "..") {
-    throw new Error(`Unsafe ${context}: ${JSON.stringify(value)} must be a single path segment ([A-Za-z0-9._:-], not '.' or '..')`);
+    throw new Error(`Unsafe run id: ${JSON.stringify(value)} must be a single path segment ([A-Za-z0-9._:-], not '.' or '..')`);
   }
-  return value;
 }
 
 function realResolve(p: string): string {

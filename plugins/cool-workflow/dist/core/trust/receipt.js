@@ -1,7 +1,7 @@
 // core/trust/receipt.ts — the "done receipt" kernel: seal, verify, judge. Pure; the
-// shell runs the command and reads git (shell/receipt-io.ts). Digest/id rule as ledger.ts.
+// shell runs the command and reads git (shell/receipt-io.ts).
 import * as crypto from "node:crypto";
-import { ledgerStableStringify, sha256 } from "../hash.js";
+import { sha256, stableStringify } from "../hash.js";
 import { isRecord } from "../util/cli-args.js";
 export const RECEIPT_ID_RE = /^rc-[0-9a-f]{16}$/;
 const BODY_FIELDS = ["kind", "schemaVersion", "argv", "cwd", "gitHead", "dirty", "treeDigest", "exitCode", "signal", "startedAt", "endedAt", "stdout", "stderr", "cwVersion"];
@@ -10,7 +10,7 @@ export function computeReceiptDigest(body) {
     const content = {};
     for (const field of BODY_FIELDS)
         content[field] = body[field];
-    return sha256(ledgerStableStringify(content));
+    return sha256(stableStringify(content));
 }
 function receiptIdFor(digest) {
     return `rc-${digest.replace(/^sha256:/, "").slice(0, 16)}`;

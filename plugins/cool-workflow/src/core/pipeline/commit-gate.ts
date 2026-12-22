@@ -4,7 +4,7 @@
 // shell hands in the disk checks.
 
 import { RunTask, WorkflowRun } from "../state/types.js";
-import { hasGroundedEvidence, isVerdictTaskId, LinePastEnd, receiptIdsIn } from "../trust/evidence-grounding.js";
+import { isGroundedEvidence, isVerdictTaskId, LinePastEnd, receiptIdsIn } from "../trust/evidence-grounding.js";
 import { isEmptyCapture, ResultEnvelope } from "./result-normalize.js";
 
 export interface GateError {
@@ -34,7 +34,7 @@ export function commitGateErrors(task: RunTask, result: ResultEnvelope | undefin
   if (!evidence.length) {
     errors.push({ code: "commit-verifier-missing-evidence", message: `${name} has no evidence` });
   } else if (task.requiresEvidence) {
-    if (!hasGroundedEvidence(evidence)) {
+    if (!evidence.some(isGroundedEvidence)) {
       errors.push({ code: "commit-verifier-evidence-ungrounded", message: `${name} evidence is not grounded (needs a path-like locator, URL, or namespace:value token)` });
     }
     const unresolved = deps.unresolvedFileEvidence(evidence);

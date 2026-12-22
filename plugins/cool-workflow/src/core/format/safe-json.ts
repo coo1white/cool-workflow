@@ -1,6 +1,8 @@
 // core/format/safe-json.ts — a byte-capped JSON.stringify for `--json`, so
 // a huge result gives a small notice, not a giant dump or a RangeError.
 
+import { messageOf } from "../util/cli-args.js";
+
 /** Far above any real result, far below V8's string ceiling. */
 export const MAX_JSON_OUTPUT_BYTES = 10 * 1024 * 1024;
 
@@ -24,13 +26,7 @@ export function safeJsonStringify(value: unknown, maxBytes: number = MAX_JSON_OU
 }
 
 function overflowPayload(bytes: number | undefined, maxBytes: number, error?: unknown): Record<string, unknown> {
-  const rawDetail = error instanceof Error ? error.message : error !== undefined ? String(error) : undefined;
-  const detail =
-    rawDetail !== undefined
-      ? rawDetail.length > MAX_DETAIL_CHARS
-        ? `${rawDetail.slice(0, MAX_DETAIL_CHARS)}… (truncated)`
-        : rawDetail
-      : undefined;
+  const detail = error === undefined ? "" : messageOf(error);
   return {
     error: "result-too-large",
     message:
@@ -38,6 +34,6 @@ function overflowPayload(bytes: number | undefined, maxBytes: number, error?: un
       `cap is ${maxBytes} bytes). Narrow the query (a --limit/--status/--since filter, or a more specific tool/verb) and try again.`,
     capBytes: maxBytes,
     ...(bytes !== undefined ? { actualBytes: bytes } : {}),
-    ...(detail ? { detail } : {}),
+    ...(detail ? { detail: detail.length > MAX_DETAIL_CHARS ? `${detail.slice(0, MAX_DETAIL_CHARS)}… (truncated)` : detail } : {}),
   };
 }

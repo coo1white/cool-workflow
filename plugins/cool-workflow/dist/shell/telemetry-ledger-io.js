@@ -4,48 +4,39 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { readInside, withFileLock, writeJson } from "./fs-atomic.js";
-import { computeRecordHash, genesisPrevHash, recordId, reportedUsageDigest, TelemetryLedgerCorruptError, TELEMETRY_LEDGER_SCHEMA_VERSION, corruptTelemetryLedgerVerification, verifyTelemetryLedgerRecords, } from "../core/trust/telemetry-ledger.js";
-export { TelemetryLedgerCorruptError, TELEMETRY_LEDGER_SCHEMA_VERSION, computeRecordHash, reportedUsageDigest };
+import { computeRecordHash, corruptTelemetryLedgerVerification, genesisPrevHash, recordId, reportedUsageDigest, verifyTelemetryLedgerRecords, } from "../core/trust/telemetry-ledger.js";
 export function telemetryLedgerPath(run) {
     return path.join(run.paths.runDir, "telemetry.json");
 }
-/** Read the ledger, telling absent from corrupt. */
-function readTelemetryLedgerState(run) {
+/** The records on disk: none when there is no file, undefined when it is corrupt. */
+function readRecords(run) {
     const file = telemetryLedgerPath(run);
     if (!fs.existsSync(file))
-        return { status: "absent", ledger: { schemaVersion: 1, runId: run.id, records: [] } };
-    let parsed;
+        return [];
     try {
-        parsed = JSON.parse(readInside(file, run.paths.runDir) ?? "");
+        const { records } = JSON.parse(readInside(file, run.paths.runDir) ?? "");
+        return Array.isArray(records) ? records : undefined;
     }
     catch {
-        return { status: "corrupt", file };
+        return undefined;
     }
-    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.records)) {
-        return { status: "corrupt", file };
-    }
-    return { status: "ok", ledger: { schemaVersion: 1, runId: run.id, records: parsed.records } };
-}
-/** Load for append: absent gives an empty chain, corrupt throws. */
-export function loadTelemetryLedger(run) {
-    const state = readTelemetryLedgerState(run);
-    if (state.status === "corrupt")
-        throw new TelemetryLedgerCorruptError(state.file);
-    return state.ledger;
 }
 /** Append one record, linked to the tail. Throws on a corrupt ledger.
  *  Load, append and write run under one file lock: without it two
  *  appenders read the same tail and the last rename silently drops the
  *  other's record, a loss the chain itself cannot show. */
 export function appendTelemetryAttestation(run, input) {
-    return withFileLock(telemetryLedgerPath(run), () => {
-        const ledger = loadTelemetryLedger(run);
+    const file = telemetryLedgerPath(run);
+    return withFileLock(file, () => {
+        const records = readRecords(run);
+        if (!records)
+            throw new Error(`Telemetry ledger exists but is corrupt (unparseable): ${file}`);
         const now = input.now || new Date().toISOString();
-        const prevHash = ledger.records.length ? ledger.records[ledger.records.length - 1].recordHash : genesisPrevHash(run.id);
+        const prevHash = records.length ? records[records.length - 1].recordHash : genesisPrevHash(run.id);
         const base = {
             schemaVersion: 1,
             runId: run.id,
-            recordId: recordId(ledger.records.length + 1),
+            recordId: recordId(records.length + 1),
             recordedAt: now,
             workerId: input.workerId,
             taskId: input.taskId,
@@ -59,15 +50,13 @@ export function appendTelemetryAttestation(run, input) {
             prevHash,
         };
         const record = { ...base, recordHash: computeRecordHash(base) };
-        ledger.records.push(record);
-        writeJson(telemetryLedgerPath(run), ledger, { durable: true });
+        const ledger = { schemaVersion: 1, runId: run.id, records: [...records, record] };
+        writeJson(file, ledger, { durable: true });
         return record;
     });
 }
 /** Re-prove a run's chain from disk; a corrupt file is reported, not thrown. */
 export function verifyTelemetryLedger(run) {
-    const state = readTelemetryLedgerState(run);
-    if (state.status === "corrupt")
-        return corruptTelemetryLedgerVerification();
-    return verifyTelemetryLedgerRecords(run.id, state.ledger.records);
+    const records = readRecords(run);
+    return records ? verifyTelemetryLedgerRecords(run.id, records) : corruptTelemetryLedgerVerification();
 }

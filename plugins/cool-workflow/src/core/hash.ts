@@ -16,7 +16,7 @@ export function sha256Bytes(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** JSON with recursively sorted keys. A top-level `undefined` gives
+/** JSON with recursively sorted keys: a receipt's digest. A top-level `undefined` gives
  *  `undefined`, as plain JSON.stringify does. */
 export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -30,12 +30,6 @@ export function stableStringify(value: unknown): string {
     .map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
     .join(",");
   return `{${body}}`;
-}
-
-/** The handoff ledger's form: same bytes as `stableStringify`, kept
- *  separately named because it is separately tested. */
-export function ledgerStableStringify(value: unknown): string {
-  return stableStringify(value);
 }
 
 /** The telemetry form: like `stableStringify`, but `undefined` becomes

@@ -1,5 +1,5 @@
 // core/util/cli-args.ts — argv helpers (optionalArg, wantsJson,
-// flagOn, cwdArg) and THE one agent-command parser (CW_AGENT_COMMAND,
+// flagOn, cwdArg, pathFrom) and THE one agent-command parser (CW_AGENT_COMMAND,
 // --agent-command, agent-config.json "command", builtin:<name>): split on
 // white space, NEVER shell-interpreted. Pure.
 import * as path from "node:path";
@@ -36,6 +36,11 @@ export function flagOn(value) {
 /** The folder --cwd names, resolved untrimmed; when it is not set or blank, the process cwd. */
 export function cwdArg(args) {
     return typeof args.cwd === "string" && args.cwd.trim() ? path.resolve(args.cwd) : path.resolve();
+}
+/** `file` as people read it from `dir`: relative when it is inside, else as given. */
+export function pathFrom(dir, file) {
+    const rel = path.relative(dir, file);
+    return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : file;
 }
 /** Split one command line on white space into argv tokens. */
 export function splitAgentCommandLine(line) {

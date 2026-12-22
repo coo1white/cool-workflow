@@ -8,7 +8,7 @@
 // null), while usageSignature/attestationReason become null.
 
 import assert from "node:assert/strict";
-import { sha256, ledgerStableStringify } from "../../dist/core/hash.js";
+import { sha256, stableStringify } from "../../dist/core/hash.js";
 import * as hashModule from "../../dist/core/hash.js";
 
 // --- Ledger digest (SPEC/ledger-trust.md "Handoff ledger entry") -----------
@@ -25,7 +25,7 @@ import * as hashModule from "../../dist/core/hash.js";
     suggestedDiff: "@@ ... @@",
     createdAt: "2020-01-01T00:00:00.000Z"
   };
-  const digest = sha256(ledgerStableStringify(content));
+  const digest = sha256(stableStringify(content));
   assert.ok(digest.startsWith("sha256:"), "ledger digest must be prefixed");
   assert.equal(digest.length, "sha256:".length + 64, "ledger digest must be full 64 hex");
 
@@ -47,7 +47,7 @@ import * as hashModule from "../../dist/core/hash.js";
     kind: content.kind
   };
   assert.equal(
-    sha256(ledgerStableStringify(reordered)),
+    sha256(stableStringify(reordered)),
     digest,
     "ledger digest must be independent of source key order"
   );
@@ -62,7 +62,7 @@ import * as hashModule from "../../dist/core/hash.js";
 //   [resultDigest only if present],
 //   attestation, attestationReason || null, prevHash }
 function recordHashInput(record) {
-  const { ledgerStableStringify: stringify } = hashModule;
+  const { stableStringify: stringify } = hashModule;
   return stringify({
     schemaVersion: record.schemaVersion,
     runId: record.runId,

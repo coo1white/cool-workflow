@@ -5,8 +5,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createRequire } from "node:module";
-import { updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
+import { tasksOf, updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
+import { pathFrom } from "../core/util/cli-args.js";
 import { isVerdictTaskId, receiptIdsIn } from "../core/trust/evidence-grounding.js";
 import { reportToHtml } from "../core/format/report-html.js";
 import { readInside, replaceFile } from "./fs-atomic.js";
@@ -15,11 +16,6 @@ import { verifyTelemetryLedger } from "./telemetry-ledger-io.js";
  *  cannot start a new line in report.md. */
 function oneLine(value) {
     return value.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, " ");
-}
-function formatInputList(value) {
-    if (Array.isArray(value))
-        return value.join("; ");
-    return value ? String(value) : "";
 }
 /** The run's one lifecycle word: running, failed, completed, or queued. */
 export function runVerdict(run) {
@@ -32,17 +28,13 @@ export function runVerdict(run) {
         return "PASS";
     return tasks.some((t) => t.status === "completed") ? "RUNNING" : "QUEUED";
 }
-function underRunDir(run, file) {
-    const rel = path.relative(run.paths.runDir, file);
-    return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : file;
-}
 function renderCommits(run) {
     if (!run.commits.length)
         return ["No state commits yet."];
     return run.commits.map((commit) => {
         const kind = commit.verifierGated ? "verifier-gated commit" : "checkpoint";
         const gate = commit.verifierGated ? `verifier=${commit.verifierTaskId || "unknown"}, evidence=${commit.evidence?.length || 0}` : "verifierGated=false";
-        return `- ${commit.id}: ${commit.reason} [${commit.loopStage}; ${kind}; ${gate}] (${underRunDir(run, commit.snapshotPath)})`;
+        return `- ${commit.id}: ${commit.reason} [${commit.loopStage}; ${kind}; ${gate}] (${pathFrom(run.paths.runDir, commit.snapshotPath).split(path.sep).join("/")})`;
     });
 }
 /** `## Telemetry`: who reported usage, whether it was signed, and whether the
@@ -120,7 +112,7 @@ function renderPending(run) {
 }
 export function renderReport(run) {
     updatePhaseStatuses(run);
-    const invariants = formatInputList(run.inputs.invariant).trim();
+    const invariants = [run.inputs.invariant || ""].flat().join("; ").trim();
     return [
         `# ${oneLine(run.workflow.title)}`,
         "",
@@ -141,8 +133,7 @@ export function renderReport(run) {
         "| Phase | Status | Completed | Total |",
         "| --- | --- | ---: | ---: |",
         ...run.phases.map((phase) => {
-            const ids = new Set(phase.taskIds);
-            const tasks = run.tasks.filter((t) => ids.has(t.id));
+            const tasks = tasksOf(run, phase);
             return `| ${phase.name} | ${phase.status} | ${tasks.filter((t) => t.status === "completed").length} | ${tasks.length} |`;
         }),
         "",

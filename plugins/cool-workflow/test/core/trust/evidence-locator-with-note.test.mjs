@@ -6,7 +6,7 @@
 // is missing.
 
 import assert from "node:assert/strict";
-import { evidenceFilePath, isGroundedEvidence, lineCitedPastEnd, receiptIdsIn, resolveEvidenceLocator, unresolvedFileEvidence } from "../../../dist/core/trust/evidence-grounding.js";
+import { evidenceFilePath, isGroundedEvidence, lineCitedPastEnd, receiptIdsIn, unresolvedFileEvidence } from "../../../dist/core/trust/evidence-grounding.js";
 
 const files = { "/repo/src/a.ts": "one\ntwo\nthree\n" };
 const ops = { exists: (p) => Object.hasOwn(files, p), isAbsolute: (p) => p.startsWith("/"), resolve: (base, rel) => `${base}/${rel}` };
@@ -36,7 +36,7 @@ assert.deepEqual(unresolved(["``src/gone.ts:3``", "``src/a.ts:3``"]), ["``src/go
 for (const text of ["see src/gone.ts:3 for it", "some/path with spaces.ts", "GET /api/users", "12:30 - the log ends", "localhost:3000 answers", "127.0.0.1:8080 answers", "api.example.com:443 answered 200", "db.internal:5432 is open", "tests/unit:46 passed", "docker.io/library/node:20 is used", "v1.2:3 is out", "(src/gone.ts:3 the handler)", "[src/gone.ts:3 the handler]", '"src/gone.ts:3 the handler"', "'src/gone.ts:3 the handler'", "test:npm test"]) {
   assert.equal(evidenceFilePath(text), null, text);
 }
-assert.equal(resolveEvidenceLocator("https://x.y/z:3 - a page", ["/repo"], ops.exists, ops.isAbsolute, ops.resolve), "external");
+assert.deepEqual(unresolved(["https://x.y/z:3 - a page"]), []);
 
 // The time grows with the size of the entry.
 for (const unit of [".a", ".a:1", "a", "1", ".a1:1-1:1", "`", " receipt:"]) {
