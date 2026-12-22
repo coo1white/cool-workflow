@@ -380,6 +380,10 @@ and exit code, plus the receipt line.
   and `CI=1 npm test` get no receipt by themselves. Run such a command as
   `cw check --tee -- <command>`. To set a variable for it, use `env`:
   `cw check --tee -- env CI=1 npm test`.
+- Not changed either when the `cw` on `PATH` has no `check --tee` (older
+  than 0.5.0, or another tool named `cw`), or when the test program is not on
+  `PATH` but a shell function or alias. An alias with the name of a program
+  that is on `PATH` is not used: the program runs.
 - The hook decides no permission. Claude Code checks its permission rules
   against the changed command, so a rule for `npm test` alone no longer
   covers it; allow `cw check --tee -- npm test` too to skip the prompt.
@@ -1301,6 +1305,10 @@ the preflight, and
 `release.yml`, `npm-publish.yml` and the local hook
 `scripts/block-unapproved-tag.mjs` (it refuses an unsigned tag) all
 require a valid signature on top of the `APPROVED` line.
+
+The hook comes with the plugin but acts only in cool-workflow's own
+repository (the root `.claude-plugin/marketplace.json` is named
+`cool-workflow`); it leaves tags in any other repository alone.
 
 ### Where CI takes the verdict verifier from
 
