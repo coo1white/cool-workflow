@@ -2,14 +2,18 @@
 //
 // Each rule is pinned by a conformance case: the first token is the
 // command; after "--" every token is positional; "-x" maps through the
-// alias table, else keeps its name ("-qr" stays "qr", not split); a flag
-// takes the next token only if it does not start with "-"; "--k=v" may
-// start with "-"; a repeated option becomes an array.
+// alias table, else keeps its name ("-qr" stays "qr", not split); an on/off
+// flag never takes the next token, any other takes it only if it does not start
+// with "-"; "--k=v" may start with "-"; of a repeated flag the last one wins.
 
 export interface ParsedArgv {
   command: string;
   positionals: string[];
   options: Record<string, unknown>;
+  /** Each flag given, by its option name, as it was typed. */
+  flags: Map<string, string>;
+  /** How many words stood before the first "--"; undefined with no "--". */
+  wordsBefore?: number;
 }
 
 /** The single-dash short-flag table. */
@@ -22,22 +26,21 @@ const SHORT_FLAG_TABLE: Record<string, string> = {
   v: "version",
 };
 
-function looksLikeFlagValue(token: string | undefined): token is string {
-  return token !== undefined && !token.startsWith("-");
-}
+export const VENDORS = ["claude", "codex", "gemini", "opencode", "deepseek", "muse", "copilot", "antigravity", "grok"];
+/** Every on/off flag a command reads, with its second names. */
+const ON_OFF_FLAGS: ReadonlySet<string> = new Set([...VENDORS, "help", "h", "version", "v", "json", "quiet", "verbose", "no-color", "no-open", "noOpen", "resume", "show", "open", "tee",
+  "strict-signatures", "strictSignatures", "strictSigs", "require-signatures", "requireSignatures", "requireSigs"]);
+/** What `cw check <command>` reads. Any other flag there is one of the command's own, given with no "--". */
+export const CHECK_FLAGS: ReadonlySet<string> = new Set(["repo", "dir", "cwd", "tee", "quiet", "json", "format", "verbose", "no-color"]);
+/** Every flag a command reads, the app's inputs too, and "full": it is gone, but old scripts pass it. Any other is refused. */
+export const KNOWN_FLAGS: ReadonlySet<string> = new Set(["question", "repo", "dir", "cwd", "run", "runId", "id", "format", "output", "path", "archive", "file", "bundle", "invariant", "focus",
+  "pubkey", "pubKey", "publicKey", "with-trust-key", "withTrustKey", "trustKey", "extract-report", "extractReport", "extractReportTo", "agent-command", "agentCommand", "agent-args", "agentArgs",
+  "agent-model", "agentModel", "agent-timeout-ms", "agentTimeoutMs", "agent-attest-public-key", "agentAttestPublicKey", ...ON_OFF_FLAGS, "full"]);
 
-/** A repeated key becomes an array. */
-function appendOption(options: Record<string, unknown>, key: string, value: unknown): void {
-  if (Object.prototype.hasOwnProperty.call(options, key)) {
-    const existing = options[key];
-    if (Array.isArray(existing)) {
-      existing.push(value);
-    } else {
-      options[key] = [existing, value];
-    }
-  } else {
-    options[key] = value;
-  }
+/** Of a repeated flag the last one wins. Only --agent-args and the app's --invariant ("repeated: true") make a list. */
+function setOption(options: Record<string, unknown>, key: string, value: unknown): void {
+  const list = ["agent-args", "agentArgs", "invariant"].includes(key) && options[key] !== undefined;
+  options[key] = list ? [options[key], value].flat() : value;
 }
 
 export function parseArgv(argv: string[]): ParsedArgv {
@@ -45,56 +48,39 @@ export function parseArgv(argv: string[]): ParsedArgv {
   const rest = argv.slice(1);
   const positionals: string[] = [];
   const options: Record<string, unknown> = {};
+  const flags = new Map<string, string>();
 
-  let i = 0;
-  let endOfOptions = false;
-  while (i < rest.length) {
+  let wordsBefore: number | undefined;
+  for (let i = 0; i < rest.length; i += 1) {
     const token = rest[i];
-
-    if (endOfOptions) {
-      positionals.push(token);
-      i += 1;
+    if (wordsBefore === undefined && token === "--") {
+      wordsBefore = positionals.length;
       continue;
     }
-
-    if (token === "--") {
-      endOfOptions = true;
-      i += 1;
-      continue;
-    }
-
-    if (!token.startsWith("-")) {
+    if (wordsBefore !== undefined || !token.startsWith("-")) {
       positionals.push(token);
-      i += 1;
       continue;
     }
 
     // token starts with "-" (either "-x" or "--flag[=value]").
     const isLong = token.startsWith("--");
     const body = isLong ? token.slice(2) : token.slice(1);
-
     const eqIndex = body.indexOf("=");
-    if (eqIndex !== -1) {
-      const rawKey = body.slice(0, eqIndex);
-      const value = body.slice(eqIndex + 1);
-      const key = isLong ? rawKey : SHORT_FLAG_TABLE[rawKey] || rawKey;
-      appendOption(options, key, value);
-      i += 1;
-      continue;
-    }
-
-    const key = isLong ? body : SHORT_FLAG_TABLE[body] || body;
+    const name = eqIndex === -1 ? body : body.slice(0, eqIndex);
+    const key = isLong ? name : SHORT_FLAG_TABLE[name] || name;
+    flags.set(key, token.split(/[=\s]/)[0]); // one word: a key's text given as a flag is never printed
     const next = rest[i + 1];
-    if (looksLikeFlagValue(next)) {
-      appendOption(options, key, next);
-      i += 2;
-    } else {
-      appendOption(options, key, true);
+    if (eqIndex !== -1) {
+      setOption(options, key, body.slice(eqIndex + 1));
+    } else if (!ON_OFF_FLAGS.has(key) && next !== undefined && !next.startsWith("-")) {
+      setOption(options, key, next);
       i += 1;
+    } else {
+      setOption(options, key, true);
     }
   }
 
-  return { command, positionals, options };
+  return { command, positionals, options, flags, wordsBefore };
 }
 
 /** Every top-level command name, for "did you mean". */
@@ -120,13 +106,13 @@ function levenshtein(a: string, b: string): number {
   return dp[n];
 }
 
-/** Nearest known command, or undefined when none is close (input under
- *  2 chars, distance over 3 or over half the input). */
-export function suggestCommand(input: string): string | undefined {
+/** Nearest of `names`, or undefined when none is close (input under 2 chars,
+ *  distance over 3 or over half the input). */
+export function suggestCommand(input: string, names: Iterable<string> = KNOWN_COMMANDS): string | undefined {
   if (!input || input.length < 2) return undefined;
   let best: string | undefined;
   let bestDistance = Infinity;
-  for (const candidate of KNOWN_COMMANDS) {
+  for (const candidate of names) {
     if (candidate === input) continue;
     const distance = levenshtein(input, candidate);
     if (distance < bestDistance) {

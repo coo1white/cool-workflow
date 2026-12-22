@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { CommandResult } from "../../core/command.js";
 import { CheckReceipt, judgeReceipt, receiptOutcome } from "../../core/trust/receipt.js";
-import { cwdArg } from "../../core/util/cli-args.js";
+import { repoFolder } from "../fs-atomic.js";
 import { checkPublicKey, judgeStoredReceipt, listReceipts, loadReceipt, readCodeState, ReceiptListEntry, runCheck, saveReceipt } from "../receipt-io.js";
 import { green, red, yellow } from "../term.js";
 
@@ -30,7 +30,7 @@ const USAGE = "Usage: cw check -- <command> [args...]  (for one: cw check -- npm
 
 export async function checkRunCli(positionals: string[], options: Record<string, unknown>): Promise<CommandResult> {
   if (!positionals.length) throw new Error(USAGE);
-  const repo = cwdArg(options, ["repo", "cwd"]);
+  const repo = repoFolder(options);
   const tee = Boolean(options.tee);
   const receipt = await runCheck(positionals, { repo, tee, echo: !tee && !options.quiet && Boolean(process.stderr.isTTY) });
   const file = saveReceipt(repo, receipt);
@@ -71,7 +71,7 @@ export function formatCheckRun(json: unknown): string {
 }
 
 export function checkListCli(options: Record<string, unknown>): ReceiptListEntry[] {
-  return listReceipts(cwdArg(options, ["repo", "cwd"]));
+  return listReceipts(repoFolder(options));
 }
 
 export function formatCheckList(json: unknown): string {
@@ -95,7 +95,7 @@ export interface CheckShowResult {
 export function checkShowCli(id: string | undefined, options: Record<string, unknown>): CommandResult & { json: CheckShowResult } {
   if (!id) throw new Error("Usage: cw check show <receipt-id>  (see the ids with: cw check list)");
   const clean = id.replace(/^receipt:/, "");
-  const repo = cwdArg(options, ["repo", "cwd"]);
+  const repo = repoFolder(options);
   const verdict = judgeStoredReceipt(repo, clean);
   const raw = loadReceipt(repo, clean);
   const json: CheckShowResult = { id: clean, cite: `receipt:${clean}`, usable: verdict.ok, code: verdict.code || null, reason: verdict.reason, next: verdict.next, receipt: verdict.code === "receipt-not-found" ? null : (raw as CheckReceipt) };

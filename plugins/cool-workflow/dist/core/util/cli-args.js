@@ -33,17 +33,9 @@ export function wantsJson(options) {
 export function flagOn(value) {
     return value === true || (typeof value === "string" && ["true", "1", "yes", "on"].includes(value.trim().toLowerCase()));
 }
-/** The folder named by the first set key of `args` (default `cwd`; e.g.
- *  `["cwd", "repo"]`), resolved untrimmed; with none set, the process cwd
- *  (`path.resolve()`). Set = a non-blank string, or with `anyTruthy` any
- *  truthy value, read as `String(v)`. */
-export function cwdArg(args, keys = ["cwd"], anyTruthy = false) {
-    for (const key of keys) {
-        const v = args[key];
-        if (anyTruthy ? v : typeof v === "string" && v.trim())
-            return path.resolve(String(v));
-    }
-    return path.resolve();
+/** The folder --cwd names, resolved untrimmed; when it is not set or blank, the process cwd. */
+export function cwdArg(args) {
+    return typeof args.cwd === "string" && args.cwd.trim() ? path.resolve(args.cwd) : path.resolve();
 }
 /** Split one command line on white space into argv tokens. */
 export function splitAgentCommandLine(line) {

@@ -2,7 +2,7 @@
 // copy-pasteable next command, or undefined rather than a wrong guess.
 export function recoveryHint(message) {
     const m = message.toLowerCase();
-    if (m.startsWith("unknown command"))
+    if (/^unknown (command|flag)/.test(m))
         return "cw help";
     if (m.includes("not configured") || m.includes("agent backend"))
         return 'cw -q "<question>" -claude';

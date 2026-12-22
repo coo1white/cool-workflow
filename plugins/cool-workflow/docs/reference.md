@@ -66,6 +66,17 @@ the same as `cw <args>`.
 `cw version` prints the version. `cw help` prints the front page;
 `cw help <command>` prints one command's sub-commands and flags.
 
+The command (or `-q`, or `--resume`) comes first. Its flags may stand before
+or after the other words: `cw report --show <run-id>` and
+`cw report <run-id> --show` do the same. An on/off flag never takes the word
+after it. Of a flag given twice the last one counts; only `--agent-args` and
+`--invariant` make a list. Words after a `--` are never read as flags.
+
+A flag no command has is refused before anything runs: exit 1, nothing
+written, `cw: Unknown flag: -cladue. Did you mean: -claude?`. Help and
+`cw --version` still answer. A flag of another command
+(`cw -q "x" --output FILE`) is not refused: it does nothing.
+
 ### Install trouble
 
 | What you see | What to do |
@@ -88,7 +99,7 @@ verifier-gated commit, and writes the report.
 | Flag | What it does |
 |---|---|
 | `-q`, `--question TEXT` | The question. On a TTY with no question, CW asks for it on stderr. |
-| `-r`, `--repo PATH`, `-d`, `--dir PATH` | The folder to review. One that is missing, or is a file, is refused: exit 1, nothing written. |
+| `-r`, `--repo PATH`, `-d`, `--dir PATH` | The folder to review. One that is missing, or is a file, or an empty value (`--repo "$UNSET"`), is refused: exit 1, nothing written. |
 | `-claude` `-codex` `-gemini` `-opencode` `-deepseek` `-muse` `-copilot` `-antigravity` `-grok` | Pick the agent. See [Agents and wrappers](#agents-and-wrappers). |
 | `--agent-command CMD` | Any agent command, with `{{input}}` and `{{result}}` in it. Same as `CW_AGENT_COMMAND`. |
 | `--agent-model NAME` | The model to ask for (`CW_AGENT_MODEL`). Passed to the agent as `{{model}}`. |
@@ -240,10 +251,12 @@ cw report [run-id] --show    print report.md
 cw report [run-id] --open    open report.html in the browser
 ```
 
-With no run id, `cw report` uses the newest run under `./.cw/runs/`. With
-no run at all it prints `No run yet. Try: cw -q "<question>"`. The report
-is made again from the saved files each time. Making it never runs a
-command and never asks git.
+With no run id, `cw report` uses the newest run under `./.cw/runs/`.
+`--run <id>` names a run too; an empty one is refused. `--repo PATH` (or
+`-r`, `-d`, `--dir`) reads the runs of that folder; a path that is no folder
+is refused. With no run at all it prints
+`No run yet. Try: cw -q "<question>"`. The report is made again from the
+saved files each time. Making it never runs a command and never asks git.
 
 `report.md` has these parts, in order:
 
@@ -295,6 +308,14 @@ Piped, or with `--json`, it prints one JSON object: `schemaVersion`, `ok`,
 - A command that does not exit 0 makes `cw check` exit 1. The receipt of
   the failure is still kept.
 - A program that is not on `PATH` is an error and leaves no receipt.
+- A `--repo` folder that is missing, or is a file, is refused: exit 1. So
+  it is by `list` and `show`: a wrong path does not read as a folder with no
+  receipts.
+- Write the `--`. Without it CW reads the flags as its own, so one that
+  `cw check` does not have (`cw check git diff --exit-code`) is refused:
+  exit 1, nothing run, no receipt. One it has, like `--json`, is still taken
+  by CW. A word before the `--` (`cw check npm test -- --coverage`) is
+  refused too: write `cw check -- npm test -- --coverage`.
 - `cw check list` and `cw check show` print JSON when piped. `show` exits
   1 when the receipt cannot be cited now.
 - `list` and `show` are words of `cw check`. To run a program named
@@ -455,13 +476,14 @@ file. Anyone can check it offline with one command: no source repo, no
 `.cw` folder, no key handed over on the side.
 
 ```text
-cw report bundle <run-id> [--output FILE] [--with-trust-key PEM] [--extract-report FILE]
+cw report bundle <run-id> [--repo PATH] [--output FILE] [--with-trust-key PEM] [--extract-report FILE]
 cw report verify-bundle <bundle> [--pubkey PEM] [--strict-signatures] [--require-signatures] [--extract-report FILE] [--json]
 ```
 
 - `cw report bundle` writes the bundle (default: `<run-id>.cwrun.json` in
   the current folder), then verifies it at once. It exits 1 when the bundle
-  would not verify, so a bad bundle is never handed on.
+  would not verify, so a bad bundle is never handed on. `--repo` names the
+  folder the run is in; the files are still written from the current folder.
   `--with-trust-key` embeds an ed25519 PUBLIC key (default:
   `CW_AGENT_ATTEST_PUBKEY`). CW never exports a private key.
   `CW_MAX_RUN_ARCHIVE_BYTES`, `CW_MAX_RUN_ARCHIVE_FILES` and
@@ -737,6 +759,7 @@ exit 1.
 - **Old-state migration**: runs made before schema 2 are refused (see
   [Old runs are refused](#old-runs-are-refused)).
 - **Flags**: `cw -q --check`, `--fast`, `--concurrency`, `--incremental`.
+  Each is now refused as an unknown flag.
 - **JSON fields**: `trustAuditVerified` in the bundle output.
 - **The man pages**: the `docs/*.7.md` pages and `cw man` were merged into
   this one reference.

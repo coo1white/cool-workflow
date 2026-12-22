@@ -2,19 +2,19 @@
 
 import * as fs from "node:fs";
 import { spawnSync } from "node:child_process";
-import { cwdArg } from "../../core/util/cli-args.js";
 import { reportToHtml } from "../../core/format/report-html.js";
 import { latestRunId, loadRun } from "../run-store.js";
+import { repoFolder } from "../fs-atomic.js";
 import { writeReport } from "../report.js";
 
 /** The named run, or the newest run under this repo's .cw/runs/. */
 export function resolveReportRunId(runId: string | undefined, args: Record<string, unknown>): string | undefined {
-  return runId || latestRunId(cwdArg(args));
+  return runId || latestRunId(repoFolder(args));
 }
 
 /** Writes report.md (and report.html) fresh and returns the report.md path. */
 export function reportWriteCli(runId: string, args: Record<string, unknown>): { path: string } {
-  return { path: writeReport(loadRun(runId, cwdArg(args))) };
+  return { path: writeReport(loadRun(runId, repoFolder(args))) };
 }
 
 /** The argv that opens a file in its default app, the file last. CW_OPENER
