@@ -1,43 +1,47 @@
 {
   "Apple-Foundation-Models-Backend-PoC": {
     "to": "Roadmap",
-    "why": "This was a plan to use Apple's on-device model as an agent for CW; it was never made, and today any agent with an HTTP endpoint can do the work through CW_AGENT_ENDPOINT."
+    "why": "This was a plan to use Apple's on-device model as an agent for CW; it was never made, and today any agent you can start as a command can do the work, through cw -q --agent-command."
+  },
+  "Architecture-Principles": {
+    "to": "Architecture",
+    "why": "Most of this page said the same as the Architecture and Mental Model pages; how CW works is now in Architecture, and what CW will not do is in the Mental Model."
   },
   "Boundary-Contracts": {
-    "to": "Architecture-Principles",
-    "why": "The rules at the agent edge (output schema checks, the token budget, and the one-way type wall) are now one part of the Architecture Principles page."
+    "to": "Architecture",
+    "why": "What goes between CW and your agent is now one part of the Architecture page."
   },
   "CLI-MCP-Parity": {
     "to": "MCP-And-Manifests",
-    "why": "How the CLI and the MCP server are kept in step is now one part of the MCP And Manifests page."
+    "why": "The MCP server was taken out in 0.4.7, and with it the check that kept it in step with the CLI."
   },
   "CLI-and-MCP-Surface": {
     "to": "Commands-or-API",
     "why": "This was a second list of the same commands; there is one list now."
   },
   "Capability-and-Topology-Registry": {
-    "to": "MCP-And-Manifests",
-    "why": "The topology registry was taken out in 0.3.1 with the multi-agent family, and the capability registry is now one part of the MCP And Manifests page."
+    "to": "Commands-or-API",
+    "why": "The topology registry was taken out in 0.3.1 and the capability registry in 0.4.7; the commands CW has now are on the Commands page."
   },
   "Concurrent-Failure-Semantics": {
-    "to": "Architecture-Principles",
-    "why": "What CW does when agents run side by side and some of them fail or hang is now one part of the Architecture Principles page."
+    "to": "Architecture",
+    "why": "What CW does when agents run side by side and some of them fail or hang is now one part of the Architecture page."
   },
   "Contract-Migration-Tooling": {
-    "to": "Operations",
-    "why": "How CW loads run state made by an older CW (cw state check, cw migration) is now one part of the Operations page."
+    "to": "Recovery-And-Restore",
+    "why": "The migration commands (cw state, cw migration) were taken out in 0.4.7; the Recovery And Restore page says what you can still do with a run made by an older CW."
   },
   "Control-Plane-Scheduling": {
-    "to": "Run-Registry-Control-Plane",
-    "why": "The run queue is one part of the Run Registry page; the scheduling verbs (cw schedule, cw sched, cw routine) were taken out on 2026-11-12."
+    "to": "Commands-or-API",
+    "why": "Scheduling (cw schedule, cw sched, cw routine) was taken out in 0.4.6 and the run queue in 0.4.7, with nothing in their place."
   },
   "Distribution-Strategy": {
     "to": "Getting-Started",
-    "why": "The ways to put CW on your machine (npm, npx, and Homebrew) are now in Getting Started."
+    "why": "How to put CW on your machine is now in Getting Started."
   },
   "Execution-Backends": {
     "to": "Architecture",
-    "why": "The execution backends (agent, node, bun, shell, container, remote, ci) are now one part of the Architecture page."
+    "why": "CW now starts your agent as a command and has no other way to run a task; the node, bun, shell, container, remote, and ci backends were taken out in 0.4.7."
   },
   "GitHub-Showcase-Architecture": {
     "to": "Architecture",
@@ -64,8 +68,8 @@
     "why": "This was an early copy of the Operations page; there is one copy now."
   },
   "GitHub-Showcase-Quickstart": {
-    "to": "Quickstart",
-    "why": "This was an early copy of the Quickstart page; there is one copy now."
+    "to": "Getting-Started",
+    "why": "This was an early copy of the Quickstart page; its steps are now in Getting Started."
   },
   "GitHub-Showcase-Recovery-And-Restore": {
     "to": "Recovery-And-Restore",
@@ -76,36 +80,44 @@
     "why": "This was an early copy of the Trust And Audit page; there is one copy now."
   },
   "GitHub-Showcase-Workflow-Apps": {
-    "to": "Workflow-Apps",
-    "why": "This was an early copy of the Workflow Apps page; there is one copy now."
+    "to": "Architecture",
+    "why": "This was an early copy of the Workflow Apps page; CW now has one workflow, architecture-review, and cw -q runs it."
   },
   "Manifesto:-Agents-Need-FreeBSD": {
     "to": "Origin-Story",
     "why": "The argument of this essay, that agents need a small base system and not one more framework, is now one part of the Origin Story page."
   },
   "Multi-Agent-Topologies": {
-    "to": "Workflow-Apps",
-    "why": "Topologies, the blackboard, and the coordinator were taken out in 0.3.1 with the multi-agent family; to get agents working together today, give the work its shape with a workflow app."
+    "to": "Architecture",
+    "why": "Topologies, the blackboard, and the coordinator were taken out in 0.3.1 with the multi-agent family; cw -q still sends out many agents at the same time, in one fixed workflow."
   },
   "Node-Snapshot-Diff-Replay": {
     "to": "Recovery-And-Restore",
-    "why": "Taking a snapshot of one step of a run, and comparing and replaying it (cw node), is now one part of the Recovery And Restore page."
+    "why": "Taking a snapshot of one step of a run, and comparing and replaying it (cw node), was taken out in 0.4.7; to go on with a run that stopped, use cw --resume."
   },
   "Observability-Cost-Accounting": {
-    "to": "Operations",
-    "why": "Run time, failure rates, and signed token use (cw metrics) are now one part of the Operations page."
+    "to": "User-Guide",
+    "why": "The count of run time, failures, and cost (cw metrics) was taken out in 0.4.7; what an agent says it used is still kept with the run, in telemetry.json."
   },
   "Project-Index": {
     "to": "Repo-Map",
-    "why": "This was a copy of the project index as it was at 0.2.6; the index is now made from the code in the repo, and the Repo Map page has a link to it."
+    "why": "This was a copy of the project index as it was at 0.2.6; the index is no longer kept, and the Repo Map page says what each folder is for."
+  },
+  "Quickstart": {
+    "to": "Getting-Started",
+    "why": "This was a second copy of the same first steps; there is one walk-through now."
   },
   "Real-Execution-Backends": {
     "to": "Architecture",
-    "why": "The container, remote, and ci backends are now one part of the Architecture page."
+    "why": "The container, remote, and ci backends were taken out in 0.4.7; CW now starts your agent as a command."
   },
   "Release-Tooling": {
     "to": "Operations",
-    "why": "How a release is checked, reviewed, signed, and cut is now one part of the Operations page."
+    "why": "How a release is made is in the reference; the Operations page has the link."
+  },
+  "Run-Registry-Control-Plane": {
+    "to": "Commands-or-API",
+    "why": "The run registry and the queue (cw registry, cw run, cw queue, cw history) were taken out in 0.4.7; each run is a folder under .cw/runs/ in its own project, and cw --resume --run goes on with one."
   },
   "Runtime-Contract": {
     "to": "Architecture",
@@ -117,18 +129,22 @@
   },
   "Team-Collaboration": {
     "to": "Commands-or-API",
-    "why": "Approvals, comments, and handoffs (cw approve, cw comment, cw handoff) were taken out in 0.3.1 with the multi-agent family; to hand work between agents in two repos, use cw ledger."
+    "why": "Approvals, comments, and handoffs (cw approve, cw comment, cw handoff) were taken out in 0.3.1, and cw ledger in 0.4.7; to give a run to someone else, use cw report bundle."
   },
   "Telemetry-Attestation-and-Tamper-Evidence": {
     "to": "Trust-And-Audit",
-    "why": "The signed usage ledger and how CW sees any later change to it are now one part of the Trust And Audit page."
+    "why": "What a signature on a usage report proves, and that nothing is signed by default, is now one part of the Trust And Audit page."
   },
   "The-Car-Metaphor": {
     "to": "Mental-Model",
     "why": "The car story (CW is the car, the model is the engine, tokens are the fuel) is now one part of the Mental Model page."
   },
   "Web-Desktop-Workbench": {
-    "to": "Operations",
-    "why": "The Workbench was taken out on 2026-11-12; a run's report and the operator views are in the Operations page."
+    "to": "User-Guide",
+    "why": "The Workbench was taken out in 0.4.6; to see a run in your browser, use cw report --open."
+  },
+  "Workflow-Apps": {
+    "to": "Architecture",
+    "why": "CW now has one workflow, architecture-review, and cw -q runs it; the other apps, and the way to make your own (cw app, cw init), were taken out in 0.4.7."
   }
 }

@@ -1,5 +1,6 @@
-<!-- The four heads below mirror the release-notes shape in AGENTS.md.
-     Keep each short; one clear sentence beats a list of ten. -->
+<!-- The PR title follows Conventional Commits (AGENTS.md): the squash merge
+     takes it, and it picks the next version. Keep each part below short; one
+     clear sentence beats a list of ten. -->
 
 ## Capability
 

@@ -1,88 +1,55 @@
 # Roadmap
 
-*Where CW is now, what is being done next, and what was taken out. True to
-the released 0.3.3. For the full story of each release, see the
+*Where CW is now, what is next, and what was taken out. Checked against 0.5.0.
+For the full story of each release, see the
 [GitHub Releases](https://github.com/coo1white/cool-workflow/releases).*
 
-## Where CW is now (0.3.3)
+## Where CW is now (0.5.0)
 
-CW is a small command-line tool and MCP server that gives the work to your
-own agent, checks what comes back, and keeps a record of the run that you
-can check again. Its three proof goals are done (see
-[the proof record](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/audits/north-star-proof-2026-07-14.md)):
+CW is one small command-line tool with three commands: ask (`cw -q`), read
+(`cw report`) and check (`cw check`). It gives the work to your own agent, takes
+a result only when its evidence holds, and keeps a record you can check again.
 
-- **A — a resumable pipeline in under 5 minutes.** `cw -q "<question>"`
-  plans, runs, checks, and writes a report; `cw --resume --run <run-id>`
-  goes on after a stop.
-- **B — boring recovery.** A run can be exported, moved to another
-  machine, checked, and resumed; a part-done run is never shown as done.
-- **C — more than one vendor.** One manifest makes the plugin files for
-  Claude, Codex, Gemini, OpenCode, and a general `.agents` adapter, and the
-  MCP server is loaded by real clients.
-
-## New in 0.3.3
-
-- `cw doctor --conformance` runs your agent one time on a small task and
-  checks that it keeps the agent contract, `cw-agent/1`.
-- `cw doctor` runs your agent's CLI with `--version`, to see that it truly
-  starts.
-- `CW_AGENT_IDLE_TIMEOUT_MS` (opt-in) stops an agent that has written
-  nothing for that long.
-- `CW_AGENT_SANDBOX=srt` (opt-in) runs each agent inside Anthropic's
-  sandbox runtime, `srt`.
-- An agent that goes past its time limit parks on the first try, not
-  after 3 tries.
-- Proxy and CA settings (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, and the
-  others) now get to the agent, so an agent behind a proxy works.
-- `cw init` writes a new app to `./apps`, and `cw app list` shows the apps
-  in `./apps` next to the bundled ones.
-- `npx cool-workflow ...` and a local `npm i cool-workflow` work again.
+- **A run you can finish.** `cw -q "<question>"` plans, runs, checks and writes a
+  report. After a stop, `cw --resume --run <run-id>` goes on and keeps the work
+  that was accepted.
+- **A run you can hand over.** `cw report bundle` seals a run into one file, and
+  `cw report verify-bundle` checks it offline on any machine.
+- **A receipt for a command.** `cw check -- npm test` keeps proof of what ran and
+  how it ended (new in 0.4.0).
+- **More than one vendor.** Nine agents have a flag of their own, and
+  `--agent-command` takes any other. One source file makes the
+  [plugin files](MCP-And-Manifests.md) for five tools.
 
 ## What is next
 
-- **0.4.0: a clean-up of the whole tree.** Shared test helpers, one folder
-  for the CLI command code, and the last parts of the removed multi-agent
-  family taken out. No output changes: every command, JSON shape, exit
-  code, `.cw/` file, MCP tool, and `CW_*` setting stays the same.
-- **Reach, not features.** CW can be put on any machine with npm and gives
-  a working first run; what it needs now is users, and their reports of
-  what is hard.
+- **Reach, not features.** CW needs users, and their reports of what is hard.
+  [Open an issue](https://github.com/coo1white/cool-workflow/issues/new/choose):
+  one line is enough.
+- **Small stays small.** A change earns its place when it helps you get, read, or
+  check a receipt for agent work. The source is held at 5,000 lines, so a new
+  thing pays for its lines by cutting others.
 
-## Ideas on hold
-
-These are in the repo's
-[backlog](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/BACKLOG.md),
-each with its reason. None is being worked on now:
-
-- a file lock that does not stop the MCP server while it waits;
-- running a workflow app's own `workflow.js` in a sandbox (today it runs in
-  the CW process, and the run record says so);
-- letting `cw` review this repo's own pull requests;
-- a smaller `state.json` for runs with very many workers;
-- a step that reads one agent's output to decide what to send out next
-  (the bounded `loop()` phase is the first step to this).
+Ideas on hold, each with its reason, are in the repo's
+[backlog](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/BACKLOG.md).
 
 ## Taken out
 
-- **The multi-agent family** — in 0.3.1 (decided 2026-09-28): the
-  blackboard, the coordinator, topologies, candidates and their scoring,
-  eval, and team review (`cw approve`, `cw reject`, `cw comment`,
-  `cw handoff`, `cw review`), with their 75 MCP tools. It was about 12,800
-  lines that the core path did not use. Old run state with these fields
-  still loads; the fields are kept as data. To get agents working
-  together, give the work its shape with a [workflow app](Workflow-Apps.md),
-  and hand work between agents in two repos with `cw ledger`.
-- **Node.js 18 and 20** — 0.3.1 was the last release for them; CW now
-  needs Node.js 22.13 or newer.
-- **The frozen surfaces** — on 2026-11-12: scheduling (`cw schedule`,
-  `cw loop`, `cw routine`, `cw sched`), the Workbench (`cw workbench`), the
-  telemetry demo (`cw demo bundle`), the observability intake (`--pricing`,
-  `--usage-*`), and run reclamation (`cw gc`, `cw orphans`, `cw clones`),
-  with their 31 MCP tools. `cw demo tamper`, `cw report verify-bundle` and
-  the run queue stay. Old run state still loads.
+| When | What |
+| --- | --- |
+| 0.3.1 | The multi-agent family: the blackboard, the coordinator, topologies, candidates, eval, and team review (`cw approve`, `cw comment`, `cw handoff`, ...). |
+| 0.3.2 | Node.js 18 and 20. CW needs Node.js 22.13 or newer. |
+| 0.4.6 | Scheduling, the Workbench, `cw demo bundle`, cost intake, and run clean-up (`cw gc`, `cw orphans`, `cw clones`). |
+| 0.4.7 | The MCP server; the step-by-step commands (`cw plan`, `cw run`, `cw quickstart`, ...); the run registry and queue; every workflow app but `architecture-review`, and the way to add your own; sandbox profiles; every backend but the agent command. Runs made by an older CW are refused. |
+| 0.5.0 | `cw doctor`, `cw fix`, `cw demo tamper`, and native Windows (use WSL). |
+
+The whole list is in the reference, under
+[Removed surfaces](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#removed-surfaces).
+What to type in place of an old command is in
+[Old commands](Commands-or-API.md#old-commands).
 
 ## Related Pages
 
-- [Architecture Principles](Architecture-Principles.md)
+- [Architecture](Architecture.md)
 - [Origin Story](Origin-Story.md)
 - [Side Story](Side-Story.md)

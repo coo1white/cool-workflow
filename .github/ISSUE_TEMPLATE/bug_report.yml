@@ -37,10 +37,10 @@ body:
     validations:
       required: false
   - type: textarea
-    id: doctor
+    id: versions
     attributes:
       label: Output of `cw version` and `node -v`
-      description: These two commands say what CW sees on your machine.
+      description: The CW version and the Node.js version it runs on.
       render: shell
     validations:
       required: false

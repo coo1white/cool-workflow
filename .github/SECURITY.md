@@ -13,7 +13,7 @@ controls round CW.
 
 ### What Needs Protection
 
-- `.cw/` run state, reports, evidence, and replay records
+- `.cw/` run state, reports, evidence, and `cw check` receipts
 - agent input and result files
 - trust keys and release signing keys
 - the release gate, reviewer verdict, Git tag, and npm package
@@ -22,10 +22,9 @@ controls round CW.
 ### Input Which Is Not Trusted
 
 - CLI arguments
-- run archives and report bundles
-- workflow app files outside the package roots
+- report bundles
+- the files of the project under review
 - agent, worker, and operator text kept in run state
-- remote source URLs and remote execution results
 - files under a run directory which may have been changed after they were made
 
 ### Trust Boundaries
@@ -47,8 +46,8 @@ controls round CW.
 
 ### Work With More Power
 
-These actions may write files, start a process, use a network, delete saved
-state, or make a release. The host approval and sandbox settings are the first
+These actions may write files, start a process, use a network, or make a
+release. The host approval and sandbox settings are the first
 control. CW then applies its own path, input, state, evidence, and release
 checks. A failure has to stop before the protected change, or leave no success
 record.
@@ -69,10 +68,12 @@ workflow state, or bypass evidence gates.
 
 ## Safety Notes
 
-- Review a worker's `input.md` before running sensitive work.
+- CW writes a worker's `input.md` just before it starts the agent. Read it
+  under `.cw/runs/<run-id>/workers/` to see what the agent was given.
 - Do not place secrets in workflow prompts, state files, result Markdown, or
   `.cw/` run directories.
-- Treat external workflow definitions as untrusted until you inspect them.
+- CW runs only the workflow app in its own package. A changed copy of `apps/`
+  is code: read it before you run it.
 - Keep approvals and sandbox settings aligned with the repository you are
   working in.
 - Use `cw report bundle` and `cw report verify-bundle` to move a run's report

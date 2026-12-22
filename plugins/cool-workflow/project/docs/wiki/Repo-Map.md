@@ -1,21 +1,39 @@
 # Repo Map
 
-What every top-level folder and file is for, one line each — most are fixed
-by a tool, a test, or the release chain.
+What each folder and file is for. How the code itself is built is in
+[Architecture](Architecture.md).
+
+## The top of the repo
 
 | Place | What it is |
 |---|---|
-| [`plugins/cool-workflow/`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/) | The product itself: TypeScript source (`src/`), committed build (`dist/`), tests, scripts, man-page docs, manifests |
-| [`plugins/cool-workflow/project/docs/`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/) | Repo-level docs: wiki source, audits, benchmark notes, the architecture plan. Outside the npm `files` allowlist and the man-page index — never shipped |
-| [`v2/conformance/`](https://github.com/coo1white/cool-workflow/blob/main/v2/conformance/) | Black-box conformance suite — pins the shipping CLI's observable behavior byte for byte; CI runs it on every PR. Stays at the repo root deliberately: an arm's-length judge of `plugins/cool-workflow/`, not a part of it |
-| [`plugins/cool-workflow/project/examples/`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/examples/) | Worked examples, e.g. a real published self-audit with line-cited findings |
-| [`plugins/cool-workflow/scripts/bench/`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/scripts/bench/) | The benchmark runner (see [docs/benchmark.md](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/benchmark.md)) |
-| [`Formula/`](https://github.com/coo1white/cool-workflow/blob/main/Formula/) | Homebrew formula — `brew` only finds it at this exact path |
-| `.cw-release/` | Append-only release trust records: gate markers, signed reviewer verdicts. Never edit or delete by hand |
-| `.github/` | CI workflows: build/test matrix, conformance, CodeQL, gitleaks, release gate, npm publish |
-| `.claude-plugin/`, `.agents/plugins/` | Plugin/marketplace manifests so LLM clients can discover CW |
-| `.claude/` | Claude Code project settings |
-| `.editorconfig`, `.gitattributes` | One text style for every editor: LF line ends, a final newline, no tab indents; binary files and Linguist hints |
-| [`REVIEW.md`](https://github.com/coo1white/cool-workflow/blob/main/REVIEW.md) | How a PR is reviewed |
-| [`scripts/`](https://github.com/coo1white/cool-workflow/blob/main/scripts/) | Repo-level tooling that does not ship (`mirror-to-gitea.js`) |
-| [`AGENTS.md`](https://github.com/coo1white/cool-workflow/blob/main/AGENTS.md) | The binding rules for coding agents working ON this repo; the one source of truth (also carries product direction/moat, long-term build memory, and the release runbook merged in from the former `DIRECTION.md`, `CLAUDE.md`, `PROJECT_MEMORY.md`, and `RELEASE.md`) |
+| [`plugins/cool-workflow/`](https://github.com/coo1white/cool-workflow/tree/main/plugins/cool-workflow) | The product. The next table goes inside. |
+| [`v2/conformance/`](https://github.com/coo1white/cool-workflow/tree/main/v2/conformance) | Tests that see CW from outside only: they run the built command and read the files it writes. CI runs them on every PR. |
+| [`scripts/`](https://github.com/coo1white/cool-workflow/tree/main/scripts) | Two tools the operator runs by hand: `mirror-to-gitea.js` and `download-stats.js`. |
+| [`Formula/`](https://github.com/coo1white/cool-workflow/tree/main/Formula) | The Homebrew formula. |
+| [`AGENTS.md`](https://github.com/coo1white/cool-workflow/blob/main/AGENTS.md) | The rules for work on this repo, for people and for coding agents. |
+| [`REVIEW.md`](https://github.com/coo1white/cool-workflow/blob/main/REVIEW.md) | What a reviewer looks for, and faults stopped before. |
+| `.github/` | The CI workflows, the issue and PR forms, `CONTRIBUTING.md` and `SECURITY.md`. |
+| `.cw-release/` | The review records of releases, and the public key that checks their signatures. Never edit or delete by hand. |
+| `.claude-plugin/`, `.agents/plugins/` | Files that let AI coding tools find the CW plugin. They are made by a script: see [MCP And Manifests](MCP-And-Manifests.md). |
+| `.claude/` | Claude Code settings for work on this repo. |
+
+## Inside `plugins/cool-workflow/`
+
+The npm package is made from this folder.
+
+| Place | What it is | In the npm package |
+|---|---|---|
+| `src/` | The source, in TypeScript | no |
+| `dist/` | The build of `src/`, kept in git. Do not edit it; run `npm run build`. | yes |
+| `scripts/cw.js` | What starts when you type `cw` | yes |
+| `scripts/agents/` | One wrapper for each agent, and the two signing scripts | yes |
+| `scripts/` (the rest) | Build, check and release tools, and the plugin's hooks | yes |
+| `apps/architecture-review/` | The plan `cw -q` follows | yes |
+| `docs/` | The [reference](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md) and the release history | yes |
+| `skills/` | Skills for AI coding tools | yes |
+| `manifest/`, `.claude-plugin/`, `.codex-plugin/`, `.gemini-plugin/`, `.opencode-plugin/` | The plugin source file, and the plugin files made from it | yes |
+| `agents/`, `commands/`, `hooks/` | The reviewer agent, the release commands and the hooks of the Claude Code plugin | no |
+| `test/` | The tests | no |
+| [`project/docs/`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/README.md) | Notes for people who work on CW, and the source of this wiki | no |
+| `project/examples/` | Example reports | no |
