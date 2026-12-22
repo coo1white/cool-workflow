@@ -29,12 +29,15 @@ function render(result, row, options) {
 /** A flag that no command reads is refused, never dropped. `cw check <command>`
  *  is held to its own few, and to no word before its "--": else its receipt would be for another command. */
 function refuseUnknownFlag(row, args) {
+    const { looseValue } = args;
     const isCheck = row.path.join(" ") === "check";
     const names = isCheck ? CHECK_FLAGS : KNOWN_FLAGS;
     const unknown = [...args.flags].find(([name]) => !names.has(name));
     const form = '"--" before the command: cw check -- <command> [args...]';
     if (!unknown && isCheck && args.wordsBefore)
         throw new Error(`"${args.positionals[0]}" stands before "--". Put ${form}`);
+    if (!unknown && isCheck && args.wordsBefore === undefined && looseValue)
+        throw new Error(`"${looseValue}" after an on/off flag would be read as the command. Put ${form}`);
     if (!unknown)
         return;
     const word = unknown[1].replace(/^-+/, "");

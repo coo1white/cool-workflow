@@ -43,6 +43,21 @@ export interface CodeStateIo {
 const NO_CHANGES = createHash("sha256").digest("hex");
 const REAL_IO: CodeStateIo = { git, fileDigest: pathDigest };
 
+/** Whether a receipt's cwd is `repo`, `cdup` below its git top. Another folder of this repo is
+ *  not; one elsewhere is a moved or cloned repo when it ends the same way. */
+function sameFolder(repo: string, cdup: string): (cwd: string) => boolean {
+  const real = (dir: string) => { try { return fs.realpathSync.native(dir); } catch { return undefined; } };
+  const here = real(repo) ?? path.resolve(repo);
+  const top = path.resolve(here, cdup);
+  const prefix = path.relative(top, here);
+  return (cwd) => {
+    const there = real(cwd);
+    if ((there ?? cwd) === here) return true;
+    if ([cwd, there ?? cwd].some((dir) => dir === top || dir.startsWith(top + path.sep))) return false;
+    return prefix ? cwd.endsWith(path.sep + prefix) : !there || fs.existsSync(path.join(there, ".git"));
+  };
+}
+
 /** HEAD plus a digest of uncommitted changes (minus .cw/); a failed read
  *  gives treeDigest null, never a made-up one. */
 export function readCodeState(repo: string, io: CodeStateIo = REAL_IO): CodeState & { dirty: boolean } {
@@ -50,7 +65,8 @@ export function readCodeState(repo: string, io: CodeStateIo = REAL_IO): CodeStat
   const head = git(repo, ["rev-parse", "--verify", "-q", "HEAD"])?.trim();
   if (!head) return { gitHead: null, treeDigest: null, dirty: false };
   // Outside the work tree (a copied submodule, core.worktree, GIT_WORK_TREE) git prints its full path, and would read that other folder.
-  const status = path.isAbsolute(git(repo, ["rev-parse", "--show-cdup"]) ?? "/") ? undefined : git(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", ...ALL_CODE]);
+  const cdup = (git(repo, ["rev-parse", "--show-cdup"]) ?? "/").trim();
+  const status = path.isAbsolute(cdup) ? undefined : git(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", ...ALL_CODE]);
   if (status === undefined) return { gitHead: head, treeDigest: null, dirty: false };
   const hash = createHash("sha256");
   const parts = status.split("\0").filter(Boolean);
@@ -72,7 +88,7 @@ export function readCodeState(repo: string, io: CodeStateIo = REAL_IO): CodeStat
       if (!tracked || !digest.endsWith(NO_CHANGES)) hash.update(`\0${rel}\0${digest}`);
     }
   }
-  return { gitHead: head, treeDigest: `sha256:${hash.digest("hex")}`, dirty: parts.length > 0 };
+  return { gitHead: head, treeDigest: `sha256:${hash.digest("hex")}`, dirty: parts.length > 0, sameFolder: sameFolder(repo, cdup) };
 }
 
 function pathDigest(file: string): string | undefined {

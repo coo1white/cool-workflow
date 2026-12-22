@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { createRequire } from "node:module";
 import { tasksOf, updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
-import { oneLine, pathFrom } from "../core/util/cli-args.js";
+import { oneLine, optionalArg, pathFrom } from "../core/util/cli-args.js";
 import { isVerdictTaskId, receiptIdsIn } from "../core/trust/evidence-grounding.js";
 import { fenceAfter, reportToHtml } from "../core/format/report-html.js";
 import { readInside, replaceFile } from "./fs-atomic.js";
@@ -70,13 +70,19 @@ export function reportAnswer(run) {
     const text = verdict?.resultPath && readInside(verdict.resultPath, run.paths.runDir);
     if (!verdict || !text)
         return null;
+    // An older cw could accept a file this one does not read (it took the first
+    // block, not the last); state.json keeps the answer it accepted.
+    let answer = verdict.result;
     try {
-        const { summary, evidence } = normalizeResultEnvelope(text);
-        return summary.trim() ? { taskId: verdict.id, summary: summary.trim(), evidence } : null;
+        const read = normalizeResultEnvelope(text);
+        if (read.summary.trim())
+            answer = read;
     }
     catch {
-        return null; // a block that does not read; the body still shows under ## Results
+        // a block that does not read; the body still shows under ## Results
     }
+    const summary = optionalArg(answer?.summary);
+    return summary ? { taskId: verdict.id, summary, evidence: [answer?.evidence ?? []].flat().filter((ref) => typeof ref === "string") } : null;
 }
 function renderAnswer(run) {
     const answer = reportAnswer(run);
@@ -119,6 +125,7 @@ function renderPending(run) {
     });
 }
 export function renderReport(run) {
+    const receipts = fs.lstatSync(path.join(run.paths.runDir, "receipts"), { throwIfNoEntry: false });
     updatePhaseStatuses(run);
     const invariants = [run.inputs.invariant || ""].flat().join("; ").trim();
     return [
@@ -135,7 +142,7 @@ export function renderReport(run) {
         `- Verdict: ${runVerdict(run)}`,
         "",
         ...renderAnswer(run),
-        ...(fs.lstatSync(path.join(run.paths.runDir, "receipts"), { throwIfNoEntry: false })?.isDirectory() ? ["## Check Receipts", "", ...loadReceiptIo().pinnedReceiptLines(run.paths.runDir).map(oneLine), ""] : []),
+        ...(receipts ? ["## Check Receipts", "", ...(receipts.isDirectory() ? loadReceiptIo().pinnedReceiptLines(run.paths.runDir).map(oneLine) : ["- NOT verified: receipts/ is not a plain folder of this run, so CW did not read it"]), ""] : []),
         "## Phase Status",
         "",
         "| Phase | Status | Completed | Total |",

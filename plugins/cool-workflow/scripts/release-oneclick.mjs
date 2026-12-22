@@ -141,7 +141,9 @@ function poll({ label, timeoutMs, intervalMs, probe }) {
 if (!version) {
   die("usage: node scripts/release-oneclick.mjs X.Y.Z [--dry-run] [--local-tests]");
 }
-const unknownArg = argv.find((a) => a !== version && a !== "--dry-run" && a !== "--local-tests");
+// npm keeps a mistyped one (--dryrun, no `--` before it) for itself too, under its own name.
+const npmTypo = Object.keys(process.env).find((k) => /^npm_config_(?!dry_run$)(?:dry|d\w{0,5}run$)/i.test(k));
+const unknownArg = argv.find((a) => a !== version && a !== "--dry-run" && a !== "--local-tests") ?? npmTypo?.replace(/^npm_config_/i, "--");
 if (unknownArg !== undefined) {
   die(`unknown argument ${unknownArg}; nothing was done`, "usage: node scripts/release-oneclick.mjs X.Y.Z [--dry-run] [--local-tests]");
 }

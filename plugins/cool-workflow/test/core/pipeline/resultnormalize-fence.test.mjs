@@ -76,15 +76,9 @@ for (const space of [0, 2]) {
   assert.equal(firstNonEmptyLine("# only headings\n# more headings"), "", "an all-heading document has no eligible line");
 }
 
-// A fence whose JSON parses to a non-object (e.g. a bare array) does not
-// throw at the parse step — normalizeResultEnvelope still returns a valid
-// envelope shape (pickString and FINDING_ARRAY_KEYS handle it via
-// obj[key] on an array, which is safe).
-{
-  const md = "```cw:result\n[1,2,3]\n```";
-  const env = normalizeResultEnvelope(md);
-  assert.equal(typeof env.summary, "string");
-  assert.deepEqual(env.findings, []);
+// A block that holds a list is refused: the findings in it were dropped with no word.
+for (const list of ["[1,2,3]", '[{"findings":[{"id":"x","severity":"P0"}]}]']) {
+  assert.throws(() => normalizeResultEnvelope(`\`\`\`cw:result\n${list}\n\`\`\``), /not a JSON object/);
 }
 
 process.stdout.write("pipelinecore-resultnormalize-fence: ok\n");

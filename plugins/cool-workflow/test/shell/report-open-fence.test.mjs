@@ -51,8 +51,14 @@ for (const [name, text] of [...Object.entries(whole).map(([k, v]) => [k, [v, ""]
   assert.equal(html.match(/<pre>/g)?.length, html.match(/<\/pre>/g)?.length, name);
 }
 
+// Only spaces may follow the marks that end a fence. With any other blank there
+// Markdown goes on with the code, so CW must not take a heading after it for code.
+assert.equal(fenceAfter("```\u00a0", "```"), "```");
+assert.equal(fenceAfter("``` \r", "```"), "");
+fenceAfter("\t".repeat(3_000_000), ""); // used to run out of stack
+
 const started = process.hrtime.bigint();
-for (const unit of ["`", "- ", "1", "~", " "]) fenceAfter(`${unit.repeat(300_000)}x\``, "");
+for (const unit of ["`", "- ", "1", "~", " ", "\t"]) fenceAfter(`${unit.repeat(300_000)}x\``, "");
 assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 2000, "a long line is read in one pass");
 
 console.log("report-open-fence: ok");

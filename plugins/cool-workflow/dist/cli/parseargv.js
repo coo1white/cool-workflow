@@ -26,6 +26,8 @@ export const KNOWN_FLAGS = new Set(["question", "repo", "dir", "cwd", "run", "ru
     "agent-model", "agentModel", "agent-timeout-ms", "agentTimeoutMs", "agent-attest-public-key", "agentAttestPublicKey", ...ON_OFF_FLAGS, "full"]);
 /** Of a repeated flag the last one wins. Only --agent-args and the app's --invariant ("repeated: true") make a list. */
 function setOption(options, key, value) {
+    if (value === "" && options[key] && ON_OFF_FLAGS.has(key))
+        return; // `--tee --tee=`: an empty value never turns a given one off
     const list = ["agent-args", "agentArgs", "invariant"].includes(key) && options[key] !== undefined;
     options[key] = list ? [options[key], value].flat() : value;
 }
@@ -36,6 +38,7 @@ export function parseArgv(argv) {
     const options = {};
     const flags = new Map();
     let wordsBefore;
+    let looseValue;
     for (let i = 0; i < rest.length; i += 1) {
         const token = rest[i];
         if (wordsBefore === undefined && token === "--") {
@@ -62,10 +65,12 @@ export function parseArgv(argv) {
             i += 1;
         }
         else {
+            if (ON_OFF_FLAGS.has(key) && /^(true|false|yes|no|on|off|1|0)$/i.test(next ?? ""))
+                looseValue ??= next;
             setOption(options, key, true);
         }
     }
-    return { command, positionals, options, flags, wordsBefore };
+    return { command, positionals, options, flags, wordsBefore, looseValue };
 }
 /** Every top-level command name, for "did you mean". */
 export const KNOWN_COMMANDS = new Set(["help", "report", "check", "version"]);

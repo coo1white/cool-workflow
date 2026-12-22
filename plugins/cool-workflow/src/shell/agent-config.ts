@@ -28,7 +28,7 @@ function loadAgentConfigFile(env: NodeJS.ProcessEnv): AgentDelegationConfig | un
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
     return {
       command: trimmed(parsed.command),
-      args: asStringArray(parsed.args),
+      args: Array.isArray(parsed.args) ? asStringArray(parsed.args) : undefined, // a list; text there is not one word of the command
       model: trimmed(parsed.model),
       timeoutMs: typeof parsed.timeoutMs === "number" ? parsed.timeoutMs : undefined,
       attestPublicKey: trimmed(parsed.attestPublicKey),

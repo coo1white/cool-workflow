@@ -20,6 +20,7 @@ import { tmpDir } from "../helpers/workspace.mjs";
 const work = tmpDir("cw-nested-repo-");
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const plainState = (folder) => JSON.parse(JSON.stringify(readCodeState(folder))); // as data, without sameFolder()
 const newRepo = (dir) => {
   fs.mkdirSync(dir, { recursive: true });
   git(dir, "init", "-q");
@@ -153,11 +154,11 @@ assert.equal(digest(odd), null);
 // GIT_DIR and its kind from outside (a git hook, a wrapper) are for another
 // folder: they must not send the read round in the outer repo, make it
 // unknown, or point it at a repo elsewhere.
-const seen = readCodeState(main);
+const seen = plainState(main);
 assert.match(seen.treeDigest, /^sha256:/);
 for (const outer of [{ GIT_DIR: path.join(main, ".git"), GIT_WORK_TREE: main }, { GIT_DIR: path.join(source, ".git"), GIT_WORK_TREE: source }, { GIT_INDEX_FILE: ".git/index" }]) {
   Object.assign(process.env, outer);
-  assert.deepEqual(readCodeState(main), seen, `the same code state with ${Object.keys(outer)} set`);
+  assert.deepEqual(plainState(main), seen, `the same code state with ${Object.keys(outer)} set`);
   for (const name of Object.keys(outer)) delete process.env[name];
 }
 

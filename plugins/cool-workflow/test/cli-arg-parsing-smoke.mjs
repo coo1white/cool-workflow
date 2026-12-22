@@ -93,7 +93,7 @@ console.log("argparse: an on/off flag never takes the next word ok");
     const text = fsModule.readFileSync(path.join(root, "src", file), "utf8");
     for (const m of text.matchAll(/(?<![-\w])(?:args|options)(?:\.([a-zA-Z]+)|\["([a-z-]+)"\])/g)) read.add(m[1] || m[2]);
   }
-  for (const name of ["command", "positionals", "options", "flags", "wordsBefore"]) read.delete(name); // fields of ParsedArgv
+  for (const name of ["command", "positionals", "options", "flags", "wordsBefore", "looseValue"]) read.delete(name); // fields of ParsedArgv
   const app = fsModule.readFileSync(path.join(root, "apps", "architecture-review", "workflow.js"), "utf8");
   for (const m of app.matchAll(/\binput\("(\w+)"/g)) read.add(m[1]);
   for (const name of ["agent-timeout-ms", "agentArgs", "strictSigs", "invariant", "focus"]) assert.ok(read.has(name), `the scan finds ${name}`);
@@ -181,6 +181,7 @@ console.log("argparse: --resume and --resume --repo lookup ok");
   assert.equal(parseArgv(["report", "--repo", "a", "-r", "b"]).options.repo, "b", "the last --repo wins");
   assert.equal(parseArgv(["report", "--json", "--json"]).options.json, true);
   assert.deepEqual(parseArgv(["-q", "--agent-args", "a", "--agent-args", "b", "--agent-args=c"]).options["agent-args"], ["a", "b", "c"], "--agent-args makes a list");
+  assert.equal(parseArgv(["report", "--require-signatures", "--require-signatures="]).options["require-signatures"], true, "an empty value never turns a given on/off flag off");
   assert.deepEqual(parseArgv(["-q", "--invariant", "a", "--invariant", "b"]).options.invariant, ["a", "b"], "so does the app's --invariant, marked repeated");
   const { cw } = await import("./helpers/cw.mjs");
   const [here, a, b] = ["here", "a", "b"].map((name) => tmpDir(`cw-repeat-${name}-`));

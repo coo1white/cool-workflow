@@ -234,8 +234,8 @@ $CW_HOME/agent-config.json            a saved agent setup (optional)
 - A task's accepted result is read only from `results/<task>.md` in the run's
   own folder; a `resultPath` in `state.json` never points the read
   elsewhere. A result that is a symlink out of the run folder, or is not a
-  plain file, counts as not there. When the run's `receipts/` is a symlink,
-  the report has no `## Check Receipts` part.
+  plain file, counts as not there. When the run's `receipts/` is a symlink
+  or no folder, CW does not read it, and `## Check Receipts` says so.
 - A symlink, hard link, pipe or folder found in place of `report.md`,
   `report.html` or a worker's `input.md` is removed, never written through.
   The shipped wrappers do the same with a symlink or pipe in place of
@@ -286,7 +286,8 @@ Work that was accepted is kept.
   `CW_AGENT_TIMEOUT_MS`, or check the agent command.
 - When a worker fails, `Why:` gives the reason and the agent's last stderr
   line. The full stderr tail of the last try, with keys hidden, is in
-  `<workerDir>/logs/agent-stderr.log`. An `--agent-command` that runs alone
+  `<workerDir>/logs/agent-stderr.log`. Each try starts with no such file, so
+  it is gone when a later try is accepted. An `--agent-command` that runs alone
   on a TTY has printed it there instead.
 
 ## Read the report
@@ -314,9 +315,11 @@ saved files each time. Making it never runs a command and never asks git.
   committed is in "## State Commits".
 - **## Answer**: the verdict task's summary and its evidence, one
   `path:line` (or `receipt:<id>`) per line, and where the full result is.
-  Missing when no verdict task finished. A heading mark in the summary is
-  written `\#`, so the agent's words cannot look like a section of CW's own
-  (`report.html` shows it as `#`); a `# note` in a code fence stays as it is.
+  Missing when no verdict task finished. When the result file does not read
+  now (an older cw accepted it), it is the answer CW accepted then. A
+  heading mark in the summary is written `\#`, so the agent's words cannot
+  look like a section of CW's own (`report.html` shows it as `#`); a
+  `# note` in a code fence stays as it is.
 - **## Check Receipts**: each receipt the run cited. Only there when the
   run cited one.
 - **## Phase Status**: a table of phases, with done and total tasks.
@@ -377,7 +380,9 @@ Piped, or with `--json`, it prints one JSON object: `schemaVersion`, `ok`,
   `cw check` does not have (`cw check git diff --exit-code`) is refused:
   exit 1, nothing run, no receipt. One it has, like `--json`, is still taken
   by CW. A word before the `--` (`cw check npm test -- --coverage`) is
-  refused too: write `cw check -- npm test -- --coverage`.
+  refused too: write `cw check -- npm test -- --coverage`. So is a `true` or
+  `false` after an on/off flag (`cw check --tee true npm test`): it would run
+  as the command.
 - `cw check list` and `cw check show` print JSON when piped. `show` exits
   1 when the receipt cannot be cited now.
 - `list` and `show` are words of `cw check`. To run a program named
@@ -506,6 +511,8 @@ receipt-failed     exit code is not 0, or a
                    signal ended the command         Next: cw check -- <command>
 receipt-no-git     made outside git, or before
                    the first commit                 Next: git add -A && git commit -m "save work" && cw check -- <command>
+receipt-other-folder  made in another folder of
+                   this repo                        Next: cw check -- <command>
 receipt-stale      HEAD or the uncommitted files
                    differ from now                  Next: cw check -- <command>
                    or CW cannot read the
@@ -531,6 +538,12 @@ Two of the next commands need one thing first. Outside git, run `git init`
 before the `receipt-no-git` one. For `receipt-unsigned`, run the check
 yourself with `CW_CHECK_PRIVKEY` set: the agent has no key, so each receipt
 it makes is refused.
+
+A receipt is for the folder the check ran in. A copy in the `.cw/receipts/`
+of another package of the same repo is refused (`receipt-other-folder`),
+signed or not. A repo that was moved or cloned keeps its receipts: there the
+subfolder must be the same. When the first folder is gone, a receipt at the
+top of the repo cannot be told from one made elsewhere, and is taken.
 
 An accepted receipt is copied into the run
 (`.cw/runs/<run-id>/receipts/<id>.json`). The report lists it under
@@ -1096,7 +1109,8 @@ cw -q "..." --agent-command "node <path>/my-agent.js {{input}} {{result}}"
   code, or no `result.md` is a failed try. Past the time limit the agent
   is killed and the worker parks at once. The agent is done when its own
   process exits. A process it leaves behind is not waited for and not
-  killed: one that was to write `result.md` later comes too late. CW closes
+  killed: one that was to write `result.md` later comes too late, and a
+  draft that stands there at the exit is what CW takes. CW closes
   the agent's stdout and stderr one second after it exits, so a process that
   still prints there may end; send its output to a file.
 

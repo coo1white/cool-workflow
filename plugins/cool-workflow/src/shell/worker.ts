@@ -102,6 +102,7 @@ export function prepareWorker(run: WorkflowRun, task: RunTask): WorkerFiles {
     ...priorFindingsSection(priorResults, run.paths.runDir),
     "",
   ].join("\n");
+  if (fs.lstatSync(workerDir, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmSync(workerDir); // a link the last try's agent left: never write through it
   fs.mkdirSync(workerDir, { recursive: true });
   if (!isContainedPath(workerDir, run.paths.runDir)) throw new Error(`${workerDir} is a link out of the run folder; refusing to clear or write files there`);
   fs.rmSync(resultPath, { recursive: true, force: true });

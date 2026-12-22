@@ -16,6 +16,7 @@ assert.deepEqual(codes(commitGateErrors(task, undefined, ok)), ["commit-rational
 assert.deepEqual(codes(commitGateErrors(task, result([]), ok)), ["commit-rationale-empty-capture"], "no findings and no evidence is an empty capture");
 assert.deepEqual(codes(commitGateErrors(task, result([], [{ title: "f" }]), ok)), ["commit-verifier-missing-evidence"]);
 assert.deepEqual(codes(commitGateErrors(task, result(["looks fine"]), ok)), ["commit-verifier-evidence-ungrounded"]);
+assert.deepEqual(commitGateErrors(task, result(["looks fine", "src/a.ts:3"]), ok), [], "one grounded entry is enough");
 assert.deepEqual(
   codes(commitGateErrors(task, result(["src/gone.ts:1"]), { ...ok, unresolvedFileEvidence: (e) => e })),
   ["commit-verifier-evidence-unresolvable"]

@@ -74,10 +74,12 @@ export function reapRecordedVendor(pidFile) {
 const SECRET_RE = new RegExp([
     /\b(?:sk-[\w-]{20,}|[sr]k_(?:live|test)_\w{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|xai-\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|(?:npm|hf)_[a-z0-9]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}\b|eyJ[\w-]{10,}(?:\.[\w-]+)*)/,
     /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:-{0,4}[^-]){0,8000}?-----END|(?:(?:[\s>|"',]|\\[nr])*(?:(?:Proc-Type|DEK-Info):[^\n\\]*|[\w+/=]{16,}))*)/,
-    /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+)?[^\s"'\\]+/,
-    /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|\S+)/,
+    /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+(?:["']?bearer\s+)?\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+(?:\w+=)?\\*["']?)?[^\s"'\\]+/,
+    /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[a-z]+(?:_[a-z]+)+|[^\x00-\x7f]\S*|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|(?:bearer\s+)?\S+)/,
 ].map((re) => re.source).join("|"), "gi");
 export const redactSecrets = (text) => text.replace(SECRET_RE, (m) => m.slice(0, 4) + "***[REDACTED]");
+/** The agent left a link in place of its worker folder or of logs/: CW touches nothing behind it. */
+const linked = (workerDir) => [workerDir, path.join(workerDir, "logs")].some((dir) => fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink());
 /** Keep a failed agent's stderr at <workerDir>/logs/agent-stderr.log
  *  (redacted, last 4096 bytes). A log the wrapper wrote itself wins. */
 function persistAgentStderr(workerDir, stderr) {
@@ -86,7 +88,7 @@ function persistAgentStderr(workerDir, stderr) {
         return;
     try {
         const file = path.join(workerDir, "logs", "agent-stderr.log");
-        if (fs.existsSync(file))
+        if (linked(workerDir) || fs.existsSync(file))
             return;
         text = redactSecrets(text);
         const cap = 4096;
@@ -127,7 +129,8 @@ export function runAgent(config, job) {
         fs.writeFileSync(subst.priorResults, `${JSON.stringify({ schemaVersion: 1, taskId: job.taskId, phase: job.phase, priorResults: job.priorResults }, null, 2)}\n`);
     }
     try {
-        fs.rmSync(path.join(job.workerDir, "logs", "agent-stderr.log"), { force: true });
+        if (!linked(job.workerDir))
+            fs.rmSync(path.join(job.workerDir, "logs", "agent-stderr.log"), { force: true });
     }
     catch { /* an earlier try's; diagnostics never break the run */ }
     const args = rawArgs.map((arg) => substituteAgentArg(arg, subst));

@@ -94,6 +94,7 @@ function makeRun(id, tasks) {
   const report = fs.readFileSync(writeReport(run), "utf8");
   assert.ok(!report.includes("MARKER"), "nothing from outside the run folder is in the report");
   assert.ok(!report.includes("## Answer"));
+  assert.ok(report.includes("## Check Receipts\n\n- NOT verified: receipts/ is not a plain folder"), "receipts that are not read are not passed over in silence");
   assert.equal(report.split("_Result file is not present on this host").length - 1, 4, "the other four count as not there");
   assert.ok(report.includes("good body"), "a moved run shows its own result");
   run.phases.push({ id: "next", name: "Next", status: "pending", taskIds: ["next:a"], mode: "sequential" });
@@ -125,7 +126,8 @@ function makeRun(id, tasks) {
 }
 
 // A worker's folder that is a link out: clearing result.md would take away a
-// folder of that name out there, with all in it.
+// folder of that name out there, with all in it. The link is taken away and a
+// plain folder made; when workers/ itself is the link, nothing is done.
 {
   const run = loadRun("links", cwd);
   const workerDir = path.join(run.paths.workersDir, "worker-map:a-0001");
@@ -133,7 +135,11 @@ function makeRun(id, tasks) {
   fs.mkdirSync(path.join(outside, "theirs", "result.md"), { recursive: true });
   fs.writeFileSync(path.join(outside, "theirs", "result.md", "kept"), "x");
   fs.symlinkSync(path.join(outside, "theirs"), workerDir);
-  assert.throws(() => prepareWorker(run, run.tasks[0]), /is a link out of the run folder/);
+  prepareWorker(run, run.tasks[0]);
+  assert.ok(!fs.lstatSync(workerDir).isSymbolicLink());
+  fs.rmSync(run.paths.workersDir, { recursive: true });
+  fs.symlinkSync(outside, run.paths.workersDir);
+  assert.throws(() => prepareWorker(run, { ...run.tasks[0], id: "theirs" }), /is a link out of the run folder/);
   assert.deepEqual(fs.readdirSync(path.join(outside, "theirs")), ["result.md"]);
   assert.ok(fs.existsSync(path.join(outside, "theirs", "result.md", "kept")));
 }
