@@ -48,7 +48,8 @@ the usage the agent reported. Each record holds the hash of the one before.
 
 **`attested`**, **`unattested`**, **`absent`**: whether a usage report was signed
 and checked, was there with no signature that could be checked, or was not there.
-With no signing set up you see `unattested`.
+With no signing set up you see `unattested`, or `absent` when the agent reports
+no usage (Copilot and Antigravity).
 
 **`signed`**, **`unsigned`**: the `trust:` line of a bundle. Unsigned is the
 default. See [Trust And Audit](Trust-And-Audit.md).

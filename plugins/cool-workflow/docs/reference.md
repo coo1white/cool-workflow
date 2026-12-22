@@ -3,7 +3,7 @@
 CW keeps the books for AI work. Your agent does the work. CW records each
 claim with the lines it rests on, takes a result only when its evidence
 holds, and writes a report you can check offline. CW never runs a model,
-never holds a private key, and never uploads code.
+never holds the key that signs your agent's findings, and never uploads code.
 
 This page says what `cw` does today. It is the one reference. The history
 of each release is in [release-history.md](release-history.md).
@@ -64,7 +64,8 @@ install-time script. Without `npm link`, `node scripts/cw.js <args>` works
 the same as `cw <args>`.
 
 `cw version` prints the version. `cw help` prints the front page;
-`cw help <command>` prints one command's sub-commands and flags.
+`cw help <command>` prints one command's sub-commands and its own flags; this
+page has all of them.
 
 The command (or `-q`, or `--resume`) comes first. Its flags may stand before
 or after the other words: `cw report --show <run-id>` and
@@ -536,8 +537,10 @@ since the verdict still cites the old one. Put the code back as it was and
 
 Two of the next commands need one thing first. Outside git, run `git init`
 before the `receipt-no-git` one. For `receipt-unsigned`, run the check
-yourself with `CW_CHECK_PRIVKEY` set: the agent has no key, so each receipt
-it makes is refused.
+yourself with `CW_CHECK_PRIVKEY` set for that one command. Never set it in the
+shell you run `cw -q` in: CW does not pass it on, but the agent runs as you and
+may read what CW itself was started with. Keep the key file where the agent
+cannot read it too.
 
 A receipt is for the folder the check ran in. A copy in the `.cw/receipts/`
 of another package of the same repo is refused (`receipt-other-folder`),
@@ -702,7 +705,8 @@ What `verify-bundle` checks:
    ed25519. Key order: `--pubkey`, then the bundle's embedded key, then
    `CW_AGENT_ATTEST_PUBKEY`. A `--pubkey` that differs from the embedded
    key fails (`trust-key-mismatch`). A key that is named but is no key (a
-   missing file, a blank value, broken PEM) fails (`trust-key-unreadable`).
+   missing file, a blank `--pubkey`, broken PEM) fails
+   (`trust-key-unreadable`). A blank variable counts as not set.
    The embedded key is read as PEM text only; a path there is never opened.
    A private key, given or embedded, fails too (`trust-key-private`): who
    holds such a bundle can sign anything, so its signatures prove nothing.
@@ -833,9 +837,10 @@ watch:
 - `--pubkey` matters. Without it the key inside the bundle is used, and
   someone who changes the findings can sign them again with a key of their
   own and embed that one.
-- So does the count. One good signature is enough for `signed`: someone who
-  takes the other signatures out can change those findings, and the line
-  then says `1/1`. Tell the reader the count too.
+- The count is no proof. One good signature is enough for `signed`, and a
+  full count can still hide a finding whose signature is gone. To be sure of
+  one finding, look in the bundle's `telemetry.json`: its task must have
+  exactly one signed record.
 
 Keep `cw-attest.key` out of the repository, which agents read, and out of
 `.cw/`, whose run folders go into bundles. CW never reads the private key,
@@ -903,8 +908,10 @@ with nothing on stdin, and with only this of your env:
   `OLLAMA_`, `AZURE_` or `AWS_`. That takes in cloud keys such as
   `AWS_SECRET_ACCESS_KEY`: unset what the agent should not have.
 
-A key under another name (`GITHUB_TOKEN`, `XAI_API_KEY`) does not reach the
-agent. These are never passed on, whatever their prefix
+CW does not pass on a key under another name (`GITHUB_TOKEN`, `XAI_API_KEY`).
+That is not a wall: the agent runs as you, and on Linux it can read the env CW
+itself was started with. Take out of that env what the agent must not see; the
+same holds for the keys below. These are never passed on, whatever their prefix
 (`CW_NEVER_FORWARD_ENV` in `src/shell/execution-backend/local.ts`):
 
 - `CW_RELEASE_VERDICT_PRIVKEY`: the release verdict signing key;
@@ -917,7 +924,8 @@ it out of the env of the program they start, and `CW_AGENT_ATTEST_PUBKEY` too,
 as its path names the folder the pair was made in. When its value is a file
 path, keep that file where the agent has no reason to read.
 
-CW does not write the agent's command line into the run. When an agent
+CW does not write the agent's command line into the run. `cw check` does write
+its own: the receipt holds the whole command, so put no key in it. When an agent
 fails, up to 4 KB of its stderr is kept in the worker's
 `logs/agent-stderr.log`. In that log and in `transcript.md`, text that looks
 like a credential is cut to its first 4 characters and `***[REDACTED]`: known

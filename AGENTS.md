@@ -8,7 +8,7 @@ shipping patch releases on green CI).
 
 ## What CW is
 
-CW keeps the books for AI work. It never runs a model, never holds a key,
+CW keeps the books for AI work. It never runs a model, never holds an agent's key,
 never uploads code. An agent does the work; CW records each claim with the
 lines it rests on, verifies offline, and can resume a run that stopped. It
 signs only a `cw check` receipt, with a key the user sets. The aim: after AI

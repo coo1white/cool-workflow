@@ -18,7 +18,7 @@ cw report verify-bundle <run>.cwrun.json  →  ✓ bundle verifies — offline, 
 Cool Workflow (`cw`) keeps the books for AI work. Your agent does the work.
 CW plans the tasks, records each claim with the lines it rests on, refuses a
 result whose evidence does not hold, and writes a report you can check
-later. **It never runs a model, never holds your keys, and never uploads
+later. **It never runs a model, never holds an agent's key, and never uploads
 your code.**
 
 ## Install
@@ -110,7 +110,7 @@ never asks for your keys.
 
 ## Can You Trust the Report?
 
-CW does not run the model — it keeps the books. By default nothing is signed (`trust: unsigned`): `cw report verify-bundle` checks file digests and a hash chain, which anyone can redo after an edit. [Turn signing on](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#turn-signing-on), and your agent's signing wrapper signs its findings (**ed25519**): each signed finding is proven unaltered — not that nothing else was added, and not that none were left out. CW holds no private key. See the **[Trust Model](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#trust-model)**.
+CW does not run the model — it keeps the books. By default nothing is signed (`trust: unsigned`): `cw report verify-bundle` checks file digests and a hash chain, which anyone can redo after an edit. [Turn signing on](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#turn-signing-on), and your agent's signing wrapper signs its findings (**ed25519**): each signed finding is proven unaltered — not that nothing else was added, and not that none were left out. CW holds no private key for them. See the **[Trust Model](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#trust-model)**.
 
 **Small enough to read.** The CLI has zero runtime dependencies and at most
 5,000 lines of TypeScript (a CI gate holds it), so you can read all of it.

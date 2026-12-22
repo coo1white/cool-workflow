@@ -37,7 +37,8 @@ controls round CW.
 - An agent process is outside the CW kernel. The host gives it sandbox and
   approval controls. CW hands it `PATH`, `HOME`, `USER`, `TERM`,
   `NO_COLOR`, four XDG folder names, the proxy and CA settings,
-  and every variable whose name starts with `CW_` or a provider's prefix.
+  and every variable whose name starts with `CW_` (but not CW's own signing
+  keys) or a provider's prefix.
   `AWS_`, `AZURE_` and `GOOGLE_` are among those, so cloud keys such as
   `AWS_SECRET_ACCESS_KEY` reach the agent: unset what it should not have.
   CW checks the result path, and gates what the agent gives back on evidence.

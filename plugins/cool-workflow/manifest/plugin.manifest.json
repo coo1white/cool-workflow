@@ -23,7 +23,7 @@
   "descriptions": {
     "short": "Receipts for AI work you can check.",
     "standard": "Keeps the books for AI work: an outside agent does the work, CW records each claim with the lines it rests on, gates the result on evidence, and writes a report you can verify offline. It never runs a model itself.",
-    "long": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, refuses a verdict that cites no evidence or a file or line that does not exist, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds a key, and never uploads code."
+    "long": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, refuses a verdict whose evidence list is empty or names a file or line that does not exist, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds an agent's key, and never uploads code."
   },
   "interface": {
     "displayName": "Cool Workflow",

@@ -45,12 +45,14 @@ CW does not hand its whole environment to the agent. It passes on:
   lowercase forms too) and `NODE_USE_ENV_PROXY`;
 - the CA settings `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `SSL_CERT_DIR`;
 - names that start with a vendor's name, such as `ANTHROPIC_`, `OPENAI_` or `AWS_`,
-  and `CW_`, but not `CW_CHECK_PRIVKEY`, the key that signs receipts. The shipped
+  and `CW_`, but not the keys that sign receipts and releases. The shipped
   wrappers keep the key that signs results from the agent too.
 
-Anything else, such as `GITHUB_TOKEN` or `OPENROUTER_API_KEY`, does not reach the
-agent. If your agent needs it, log in with the agent's own login, or start it
-from a small script that sets it.
+CW does not pass on anything else, such as `GITHUB_TOKEN` or
+`OPENROUTER_API_KEY`. If your agent needs it, log in with the agent's own login,
+or start it from a small script that sets it. This is not a wall: the agent runs
+as you, and on Linux it can read what CW itself was started with. Start CW
+without what the agent must not see.
 
 ## Disk
 
