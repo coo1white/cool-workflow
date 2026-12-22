@@ -11,6 +11,8 @@
 // (verified live: `git describe --tags v0.2.4^` -> v0.2.2, skipping v0.2.3).
 // List every vX.Y.Z tag and pick by version order instead.
 
+import fs from "node:fs";
+
 function parseSemverTag(tag) {
   const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
@@ -57,13 +59,15 @@ export { parseSemverTag, compareSemver, listReleaseTagsDesc, resolvePrevReleaseT
 
 // CLI: `node scripts/release-tags.mjs previous vX.Y.Z` prints the release
 // before it (empty when none), for .github/workflows/release.yml.
-if (import.meta.url === `file://${process.argv[1]}` && process.argv[2] === "previous") {
+// Real paths on both sides: a folder name with a space, or a symlink on the
+// way, must not turn this into a quiet "no release before it".
+if (fs.existsSync(process.argv[1] || "") && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   const { spawnSync } = await import("node:child_process");
   const gitOut = (args) => {
     const r = spawnSync("git", args, { encoding: "utf8" });
     return r.status === 0 ? (r.stdout || "").trim() : "";
   };
-  const prev = releaseBefore(gitOut, process.argv[3] || "");
+  const prev = process.argv[2] === "previous" ? releaseBefore(gitOut, process.argv[3] || "") : null;
   if (prev === null) {
     process.stderr.write("usage: release-tags.mjs previous vX.Y.Z\n");
     process.exit(1);

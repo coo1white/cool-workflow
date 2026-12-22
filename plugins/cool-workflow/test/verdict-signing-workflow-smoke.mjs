@@ -204,7 +204,7 @@ function buildFixture({ committedPubkey = false, sigFor, tamperAfterSigning = fa
   // without needing the real repo's full canonical-apps/manifest/apps
   // structure. bump-version.mjs's own correctness is verified separately,
   // directly against real repo history (see the header comment above).
-  const pkg = { name: "fixture", version: "1.0.0", scripts: { "bump:version": "node -e 0" } };
+  const pkg = { name: "fixture", version: "1.0.0", scripts: { "bump:version": "node -e \"process.exit(process.env.GITHUB_TOKEN === 'stub-token' ? 1 : 0)\"" } };
   // breakParentInstall: an unresolvable dependency baked into R (the approved
   // parent, checked out fresh into the scratch worktree) so `bun install`
   // itself fails during REPRODUCTION — standing in for a transient registry
@@ -391,7 +391,9 @@ function runGate(dir, env) {
 // (b) pubkey committed + valid signature -> passes, signature verified
 {
   const { dir } = buildFixture({ committedPubkey: true, sigFor: "real" });
-  const r = runGate(dir);
+  // The job's token must not reach the reproduced bump (the fixture's bump
+  // fails when it sees this one).
+  const r = runGate(dir, { GITHUB_TOKEN: "stub-token" });
   assert.equal(r.code, 0, `(b) valid signature should pass:\n${r.err}`);
   assert.match(r.out, /signature verified/, "(b) should report signature verified");
 }

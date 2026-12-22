@@ -67,11 +67,15 @@ assert.notEqual(bad.status, 0, "a non-semver version must fail closed");
   // And --content on the same-version re-run must actually FILL the missing
   // surface — the exact v0.2.3 incident: `bump:version -- 0.2.3 --content`
   // early-exited without appending anything, leaving the content gap in
-  // place. --content re-runs `npm run version:sync` afterwards, so give the
-  // fixture a stub script for it.
+  // place. The bump itself is committed, as it was then, and version:sync
+  // reads the commit at HEAD, which has no such line yet: that must not make
+  // a good fill fail.
   const pkg = JSON.parse(fs.readFileSync(path.join(fixPlugin, "package.json"), "utf8"));
-  pkg.scripts["version:sync"] = "exit 0";
+  pkg.scripts["version:sync"] = "git show HEAD:plugins/cool-workflow/docs/reference.md | grep -qx 9.9.0";
   fs.writeFileSync(path.join(fixPlugin, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`);
+  for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "bump"]]) {
+    assert.equal(spawnSync("git", args, { cwd: root }).status, 0, `git ${args.join(" ")}`);
+  }
   const fill = spawnSync(process.execPath, [path.join(fixPlugin, "scripts", "bump-version.mjs"), "9.9.0", "--content"], {
     cwd: fixPlugin,
     encoding: "utf8"
@@ -111,6 +115,51 @@ assert.notEqual(bad.status, 0, "a non-semver version must fail closed");
   });
   assert.notEqual(patchGate.status, 0, "a patch with no X.Y.0 line still fails the content gate");
   assert.match(`${patchGate.stdout}${patchGate.stderr}`, /must contain "9\.9\.0"/, "the failure names the minor's line");
+}
+
+// A bump that stops half-way (here: the build fails) is not "already at" the
+// new version: the same command, run again, does the rest. package.json used
+// to move first, so the second run skipped the build and exited 0 with an old
+// dist/.
+{
+  const root = tmpDir("cw-bump-half-");
+  const fixPlugin = path.join(root, "plugins", "cool-workflow");
+  for (const dir of ["scripts", "apps", "docs", "manifest", "src/core", "dist"]) fs.mkdirSync(path.join(fixPlugin, dir), { recursive: true });
+  for (const name of ["bump-version.mjs", "canonical-apps-list.mjs"]) fs.copyFileSync(path.join(pluginRoot, "scripts", name), path.join(fixPlugin, "scripts", name));
+  // The stub build puts the version from src/ into dist/, once build-ok is there.
+  fs.writeFileSync(path.join(fixPlugin, "build.mjs"), 'import fs from "node:fs";\nif (!fs.existsSync("build-ok")) process.exit(1);\nfs.copyFileSync("src/core/version.ts", "dist/version.js");\n');
+  const pkgFile = path.join(fixPlugin, "package.json");
+  fs.writeFileSync(pkgFile, `${JSON.stringify({ name: "x", version: "9.9.0", scripts: { build: "node build.mjs", "gen:manifests": "exit 0" } }, null, 2)}\n`);
+  fs.writeFileSync(path.join(fixPlugin, "manifest", "plugin.manifest.json"), `${JSON.stringify({ identity: { version: "9.9.0" } }, null, 2)}\n`);
+  fs.writeFileSync(path.join(fixPlugin, "src", "core", "version.ts"), 'export const CURRENT_COOL_WORKFLOW_VERSION = "9.9.0";\n');
+  fs.writeFileSync(path.join(fixPlugin, "dist", "version.js"), 'export const CURRENT_COOL_WORKFLOW_VERSION = "9.9.0";\n');
+  fs.writeFileSync(path.join(fixPlugin, "docs", "reference.md"), "# x\n\n9.9.0\n");
+  const formula = path.join(root, "Formula", "cool-workflow.rb");
+  fs.mkdirSync(path.dirname(formula));
+  fs.writeFileSync(formula, '  url "https://x.example/r.git", tag: "v9.9.0"\n');
+  const go = (version = "9.9.1") => spawnSync(process.execPath, [path.join(fixPlugin, "scripts", "bump-version.mjs"), version], { cwd: fixPlugin, encoding: "utf8" });
+
+  const half = go();
+  assert.notEqual(half.status, 0, "a failed build fails the bump");
+  fs.writeFileSync(path.join(fixPlugin, "build-ok"), "");
+  const rest = go();
+  assert.equal(rest.status, 0, `${rest.stdout}${rest.stderr}`);
+  assert.match(fs.readFileSync(path.join(fixPlugin, "dist", "version.js"), "utf8"), /"9\.9\.1"/, `the second run must build:\n${rest.stdout}`);
+  assert.equal(JSON.parse(fs.readFileSync(pkgFile, "utf8")).version, "9.9.1");
+
+  // Stopped half-way, then given up for another version, or for the one before
+  // it: no file keeps the version that was given up.
+  for (const chosen of ["9.9.2", "9.9.2"]) {
+    fs.rmSync(path.join(fixPlugin, "build-ok"));
+    assert.notEqual(go("9.9.3").status, 0);
+    fs.writeFileSync(path.join(fixPlugin, "build-ok"), "");
+    const other = go(chosen);
+    assert.equal(other.status, 0, `${other.stdout}${other.stderr}`);
+    for (const file of [formula, pkgFile, path.join(fixPlugin, "dist", "version.js"), path.join(fixPlugin, "manifest", "plugin.manifest.json")]) {
+      const text = fs.readFileSync(file, "utf8");
+      assert.ok(text.includes("9.9.2") && !text.includes("9.9.3"), `${path.basename(file)} must be at 9.9.2:\n${text}`);
+    }
+  }
 }
 
 process.stdout.write("bump-version-idempotent-smoke: ok (re-bump is a structured no-op exit 0; surfaces untouched; bad version fails closed; same-version re-run still gates content)\n");

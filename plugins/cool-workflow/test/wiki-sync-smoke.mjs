@@ -100,6 +100,14 @@ try {
   assert.equal(second.status, 0, "second run exits 0");
   assert.equal(second.stdout, "", "a second run changes nothing and says nothing");
 
+  // Through a symlink the script ran nothing and exited 0.
+  const link = path.join(tmp, "scripts-link");
+  fs.symlinkSync(path.dirname(script), link, "dir");
+  const linked = path.join(tmp, "wiki-linked");
+  fs.mkdirSync(linked);
+  spawnSync(process.execPath, [path.join(link, "wiki-sync.mjs"), "--to", linked], { encoding: "utf8" });
+  assert.deepEqual(mirrorPages(linked).filter((file) => pages.includes(file)), pages, "a run through a symlink writes the pages");
+
   const usage = spawnSync(process.execPath, [script], { encoding: "utf8" });
   assert.equal(usage.status, 2, "no --to is a usage error");
   assert.equal(usage.stdout, "", "a usage error writes nothing to stdout");

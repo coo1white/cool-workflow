@@ -6,7 +6,7 @@
 // (Claude / Codex / Gemini / OpenCode) or a plain shell. It does NOT depend on
 // any one host's agent-orchestration primitive — it is just node + git + the
 // existing CW scripts. The only LLM step (the independent reviewer) is
-// DELEGATED through CW's agent backend config (CW_AGENT_COMMAND / CW_AGENT_ENDPOINT),
+// DELEGATED through CW's agent config (CW_AGENT_COMMAND, or --agent-command),
 // so whichever model you configure does the review. CW spawns the agent
 // argv-style (shell:false), inherits the agent's own env/key, and imports no
 // model SDK — the same red line as src/shell/execution-backend/agent.ts.
@@ -76,8 +76,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import https from "node:https";
-import http from "node:http";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -104,6 +102,13 @@ const val = (f) => {
   const i = argv.indexOf(f);
   return i >= 0 ? argv[i + 1] : undefined;
 };
+// A mistyped flag (--dryrun) must stop here, not run a real cut.
+for (let i = 0; i < argv.length; i++) {
+  if (["--version", "--prev-tag", "--agent-command", "--agent-model"].includes(argv[i])) i++;
+  else if (!["--check", "--cut", "--release", "--dry-run", "--push", "--no-release", "--soft", "--preflight-only", "--allow-stale-head", "--local-tests"].includes(argv[i])) {
+    die(`unknown argument ${argv[i]}; nothing was done`);
+  }
+}
 const MODE_CUT = has("--cut");
 const MODE_RELEASE = has("--release");
 const DRY_RUN = has("--dry-run");
@@ -264,7 +269,7 @@ function runVendorPreflight() {
 // Default reviewer deadline. The zero-trust reviewer re-runs release-gate.mjs,
 // whose sequential test suite alone is ~12 min, then reads + reasons over the
 // diff — so a 10-min default guaranteed a timeout on a real release. 30 min gives
-// headroom; override with CW_AGENT_TIMEOUT_MS (or --agent-timeout-ms).
+// headroom; override with CW_AGENT_TIMEOUT_MS.
 const REVIEWER_TIMEOUT_MS = 1800000;
 function reviewerPromptBody() {
   // Reuse the committed reviewer spec as the prompt; strip YAML frontmatter.
@@ -403,15 +408,6 @@ function delegateReview(resultPath, inputPath) {
     { "agent-command": val("--agent-command"), "agent-model": val("--agent-model") },
     process.env
   );
-  if (cfg.source === "none" || (!cfg.command && !cfg.endpoint)) {
-    die(
-      "no reviewer agent configured. Set one of:\n" +
-      '  CW_AGENT_COMMAND="claude -p {{input}}"   (or codex exec / gemini -p / opencode run)\n' +
-      "  CW_AGENT_ENDPOINT=https://...            (HTTP agent, e.g. DeepSeek)\n" +
-      "  or pass --agent-command. CW delegates the review; it never runs a model itself."
-    );
-  }
-
   const subMap = {
     input: path.relative(repoRoot, inputPath),
     manifest: path.relative(repoRoot, inputPath),
@@ -504,32 +500,11 @@ function delegateReview(resultPath, inputPath) {
     die("reviewer agent produced no verdict — stdout had no APPROVED <sha> or REJECTED line, and no verdict file was written. Ensure the agent writes the verdict to {{result}} or prints the verdict lines to stdout.");
   }
 
-  // Endpoint mode (e.g. DeepSeek HTTP): POST the prompt, write the response as
-  // the verdict. The remote agent cannot write our local file, so we persist
-  // its returned text ourselves.
-  say(`[2/3] reviewer — POSTing to endpoint ${cfg.endpoint} (model: ${cfg.model || "unreported"})`);
-  const body = JSON.stringify({ prompt: subMap.prompt, model: cfg.model, sha: HEAD });
-  const lib = cfg.endpoint.startsWith("https:") ? https : http;
-  const text = postSync(lib, cfg.endpoint, body, cfg.timeoutMs || REVIEWER_TIMEOUT_MS);
-  if (text === null) die("reviewer endpoint call failed — no verdict trusted.");
-  fs.writeFileSync(resultPath, text.endsWith("\n") ? text : `${text}\n`);
-}
-
-// Minimal synchronous-ish POST using a child node process would overcomplicate;
-// use a blocking wait via Atomics on a SharedArrayBuffer-free approach: do a
-// simple promise + deasync-free busy loop is not available, so use execFileSync
-// with curl ONLY if present; otherwise instruct the operator to use command mode.
-function postSync(lib, endpoint, body, timeoutMs) {
-  const curl = spawnSync("curl", [
-    "-sS", "--max-time", String(Math.ceil(timeoutMs / 1000)),
-    "-X", "POST", "-H", "Content-Type: application/json",
-    "--data-binary", body, endpoint
-  ], { encoding: "utf8" });
-  if (curl.error || curl.status !== 0) {
-    process.stderr.write(curl.stderr || String(curl.error || "curl failed") + "\n");
-    return null;
-  }
-  return curl.stdout || "";
+  die(
+    "no reviewer agent configured. Set\n" +
+    '  CW_AGENT_COMMAND="claude -p {{input}}"   (or codex exec / gemini -p / opencode run)\n' +
+    "  or pass --agent-command. CW delegates the review; it never runs a model itself."
+  );
 }
 
 function verifyVerdict(resultPath) {

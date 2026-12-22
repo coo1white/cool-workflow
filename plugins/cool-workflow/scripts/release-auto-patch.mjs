@@ -50,29 +50,25 @@ const PKG_REL = "plugins/cool-workflow/package.json";
 
 // What a release ships, as repo-relative path prefixes: the code a user runs
 // (npm package or plugin install) and the manifests that describe it. A
-// change only to tests, project docs, man pages, CI files or release tooling
-// does not release. Test folders inside a shipped path do not count either.
+// change only to tests, docs, CI files or release tooling does not release.
+// Test folders inside a shipped path do not count either.
+// release-auto-patch-smoke.mjs holds this list to package.json's "files" and
+// the folders a plugin host loads.
 const SHIPPED = [
   "plugins/cool-workflow/src/",
   "plugins/cool-workflow/dist/",
   "plugins/cool-workflow/apps/",
-  "plugins/cool-workflow/workflows/",
   "plugins/cool-workflow/skills/",
   "plugins/cool-workflow/agents/",
   "plugins/cool-workflow/commands/",
   "plugins/cool-workflow/hooks/",
   "plugins/cool-workflow/manifest/",
-  "plugins/cool-workflow/ui/",
   "plugins/cool-workflow/scripts/agents/",
-  "plugins/cool-workflow/scripts/children/",
   "plugins/cool-workflow/scripts/cw.js",
-  "plugins/cool-workflow/scripts/mcp-server.js",
-  "plugins/cool-workflow/scripts/source-context.js",
-  "plugins/cool-workflow/scripts/architecture-review-fast.js",
+  "plugins/cool-workflow/scripts/auto-receipt-hook.mjs", // hooks/hooks.json starts these two
+  "plugins/cool-workflow/scripts/block-unapproved-tag.mjs",
   "plugins/cool-workflow/package.json",
-  "plugins/cool-workflow/server.json",
   "plugins/cool-workflow/tsconfig.json",
-  "plugins/cool-workflow/.mcp.json",
   "plugins/cool-workflow/.claude-plugin/",
   "plugins/cool-workflow/.codex-plugin/",
   "plugins/cool-workflow/.gemini-plugin/",
@@ -152,9 +148,11 @@ function plan() {
   }
   const base = gitOut(["rev-parse", `${last.tag}^{commit}^`]);
   if (!base) refuse(`cannot resolve the parent of ${last.tag}`);
-  const diff = git(["diff", "--name-only", base, sha]);
+  // -z: a name with non-ASCII letters is not quoted. --no-renames: a file moved
+  // out of a shipped folder still counts as gone from it.
+  const diff = git(["diff", "--name-only", "--no-renames", "-z", base, sha]);
   if (diff.code !== 0) refuse(`git diff ${base}..${sha} failed: ${diff.err}`);
-  const shipped = diff.out.split("\n").filter(Boolean).filter(isShipped);
+  const shipped = diff.out.split("\0").filter(Boolean).filter(isShipped);
   if (shipped.length === 0) skip(`nothing shipped changed since ${last.tag} (tests, docs or tooling only)`);
 
   // Conventional Commits decide the level (SemVer): a breaking change ("type!:"

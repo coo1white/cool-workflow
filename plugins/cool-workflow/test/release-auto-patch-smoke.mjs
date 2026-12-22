@@ -59,6 +59,7 @@ function write(dir, rel, text) {
 // A stub bump: sets package.json's version and a tracked VERSION file, the
 // way bump-version.mjs moves its surfaces (tracked files only).
 const BUMP_STUB = `import fs from "node:fs";
+if (process.env.GITHUB_TOKEN === "stub-token" || process.env.GH_TOKEN === "stub-token") throw new Error("the bump was given the job's GitHub token");
 const v = process.argv[2];
 const p = new URL("./package.json", import.meta.url);
 fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace(/"version": "[^"]*"/, \`"version": "\${v}"\`));
@@ -72,7 +73,8 @@ function fixture({ base = "1.2.2", pkgAtP = base, subject = "fix(core): a shippe
   const dir = tmpDir("cw-auto-patch-");
   git(dir, ["init", "-q", "-b", "main"]);
   for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"], ["tag.gpgSign", "false"]]) git(dir, ["config", k, v]);
-  const pkg = { name: "fixture", version: base, private: true, scripts: { "bump:version": "node bump.mjs" } };
+  // postinstall: the reproduction's install must run no install script.
+  const pkg = { name: "fixture", version: base, private: true, scripts: { "bump:version": "node bump.mjs", postinstall: "exit 1" } };
   write(dir, "plugins/cool-workflow/package.json", `${JSON.stringify(pkg, null, 2)}\n`);
   write(dir, "plugins/cool-workflow/VERSION", `${base}\n`);
   write(dir, "plugins/cool-workflow/bump.mjs", BUMP_STUB);
@@ -145,6 +147,49 @@ const check = (dir, ciCheck = GREEN) => checkAutoPatch({ repoRoot: dir, ciCheck 
   assert.equal(r.fields.release, "false", "a tests-only change does not release");
   assert.match(r.text, /nothing shipped changed/);
 }
+// Every script the plugin's own hooks start runs on a user's machine, so a
+// change to it alone releases. The list is read from hooks.json, so a hook
+// added later is asked for here too.
+{
+  const hooks = fs.readFileSync(path.join(pluginRoot, "hooks", "hooks.json"), "utf8");
+  const started = [...hooks.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"]+)/g)].map((m) => m[1]);
+  assert.ok(started.length > 0, "hooks.json names its scripts");
+  for (const rel of started) {
+    const { dir, P } = fixture({ file: `plugins/cool-workflow/${rel}` });
+    const r = plan(dir, P);
+    assert.equal(r.fields.release, "true", `a fix to ${rel} alone must release:\n${r.text}`);
+  }
+}
+// SHIPPED against what a user really gets: the package's "files" and "bin",
+// the agent wrappers dist/ starts, and the folders a plugin host loads. README,
+// LICENSE and docs are text, and the other scripts are tooling: they go to npm
+// but start no release.
+{
+  const P = "plugins/cool-workflow/";
+  const list = fs.readFileSync(AUTO, "utf8").match(/const SHIPPED = \[([\s\S]*?)\n\];/)[1];
+  const shipped = [...list.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
+  const gone = shipped.filter((p) => !fs.existsSync(path.join(pluginRoot, "..", "..", p)));
+  assert.deepEqual(gone, [], "SHIPPED names only what is in the tree");
+  const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, "package.json"), "utf8"));
+  const loaded = ["agents/", "commands/", "hooks/", "skills/", ".mcp.json"].filter((p) => fs.existsSync(path.join(pluginRoot, p)));
+  const text = ["README.md", "docs/", "scripts/"];
+  const missing = [...pkg.files, ...Object.values(pkg.bin), "scripts/agents/", ...loaded].filter((p) => !text.includes(p) && !shipped.includes(P + p));
+  assert.deepEqual(missing, [], "a user gets these, so a change to them must release");
+}
+{
+  // git quotes a name with non-ASCII letters unless it is asked not to.
+  const { dir, P } = fixture({ file: "plugins/cool-workflow/skills/\u00e9tude.md" });
+  const r = plan(dir, P);
+  assert.equal(r.fields.release, "true", `a shipped file with a non-ASCII name must release:\n${r.text}`);
+}
+{
+  // A shipped file that only moved out of its folder: git names the new place.
+  const { dir } = fixture({ file: "docs-only.md" });
+  fs.mkdirSync(path.join(dir, "plugins/cool-workflow/test"));
+  git(dir, ["mv", "plugins/cool-workflow/src/x.ts", "plugins/cool-workflow/test/x.ts"]);
+  const r = plan(dir, commit(dir, "fix(core): a user does not get x.ts any more"));
+  assert.equal(r.fields.release, "true", `a file moved out of src/ must release:\n${r.text}`);
+}
 {
   const { dir, P } = fixture({ subject: "chore(release): bump version to 1.3.0" });
   const r = plan(dir, P);
@@ -216,7 +261,12 @@ for (const subject of ["feat(cli)!: drop the old verbs", "fix!: refuse old runs"
   assert.equal(git(dir, ["rev-parse", "v1.2.3^{commit}"]), T, "an annotated v1.2.3 tag points at the bump commit");
   assert.equal(git(dir, ["rev-parse", "main"]), P, "main is never moved");
   let asked = "";
+  // The job's token can push; the reproduction runs the parent's own code and
+  // dev tools, so it must not get it (the stub bump throws when it does).
+  const held = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_TOKEN: process.env.GH_TOKEN };
+  Object.assign(process.env, { GITHUB_TOKEN: "stub-token", GH_TOKEN: "stub-token" });
   const r = await check(dir, async (sha) => ((asked = sha), { ok: true, reason: "stub green" }));
+  for (const [k, v] of Object.entries(held)) v === undefined ? delete process.env[k] : (process.env[k] = v);
   assert.equal(r.ok, true, `the automatic patch must be accepted: ${r.reason}`);
   assert.equal(asked, P, "the CI question is asked about the parent, the commit CI judged");
 

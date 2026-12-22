@@ -89,6 +89,13 @@ function gitOk(args) {
   return spawnSync("git", args, { encoding: "utf8" }).status === 0;
 }
 
+/** The env for the bump reproduction, which runs the parent commit's own
+ *  scripts and dev tools: with no GitHub token (the auto-patch job's can push). */
+function bumpEnv() {
+  const { GITHUB_TOKEN: _a, GH_TOKEN: _b, ...env } = process.env;
+  return env;
+}
+
 function parseVersion(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v || "");
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
@@ -198,6 +205,7 @@ async function checkAutoPatch({ repoRoot, ciCheck, verifyBump = VERIFY_BUMP }) {
   // (c) the tree is exactly the deterministic bump of the parent.
   const bump = spawnSync(process.execPath, [verifyBump, "--no-verdict", PARENT, SHA], {
     cwd: repoRoot,
+    env: bumpEnv(),
     stdio: ["ignore", "inherit", "inherit"]
   });
   if (bump.status !== 0) return refuse(`the tag commit is not the deterministic bump of ${PARENT}`);
@@ -263,6 +271,7 @@ async function main() {
         if (C !== SHA) {
           const bump = spawnSync(process.execPath, [VERIFY_BUMP, C, SHA, VERDICT_REL, SIG_REL], {
             cwd: REPO_ROOT,
+            env: bumpEnv(),
             stdio: "inherit",
           });
           if (bump.status !== 0) {

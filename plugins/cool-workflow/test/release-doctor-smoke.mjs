@@ -316,9 +316,11 @@ function noSecret(w, r) {
   assert.equal(notExec.code, 1, "a reviewer file the OS will not start must fail");
   assert.equal(byId(json(notExec), "reviewer").status, "fail");
 
-  const none = doctor(w, [VERSION, "--json"], { CW_AGENT_COMMAND: undefined });
+  // CW_AGENT_ENDPOINT was removed: it sets no reviewer, and no text offers it.
+  const none = doctor(w, [VERSION, "--json"], { CW_AGENT_COMMAND: undefined, CW_AGENT_ENDPOINT: "https://example.invalid/agent" });
   assert.equal(none.code, 1, "no reviewer configured must fail");
   assert.match(byId(json(none), "reviewer").message, /no reviewer agent configured/);
+  assert.doesNotMatch(none.out + none.err, /ENDPOINT/, "a removed setting must not be offered");
 }
 
 // ---- Case: a reviewer is found by name on PATH, or as a path -------------

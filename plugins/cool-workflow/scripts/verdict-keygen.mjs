@@ -17,7 +17,7 @@
 // every verifier starts requiring a valid signature too.
 //
 // Usage:
-//   node verdict-keygen.mjs [--out-dir DIR]   # writes verdict-signing.key + .pub
+//   node verdict-keygen.mjs [--out-dir DIR]   # writes verdict-signing.key + .pub (never over an old one)
 //   node verdict-keygen.mjs --print           # print both PEMs to stdout, write nothing
 
 import fs from "node:fs";
@@ -55,9 +55,16 @@ const outDir = path.resolve(arg("--out-dir", process.cwd()));
 const keyPath = path.join(outDir, "verdict-signing.key");
 const pubPath = path.join(outDir, "verdict-signing.pub");
 fs.mkdirSync(outDir, { recursive: true });
+// Never over an old key: it is lost for good, and the new key would take the old
+// file's perms (the mode below counts only for a file that is made new).
+for (const file of [keyPath, pubPath]) {
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })) continue;
+  process.stderr.write(`verdict-keygen: ${file} is already there; nothing was written. Move it away, or name another folder with --out-dir.\n`);
+  process.exit(1);
+}
 // Private key: owner-only perms (0600). NEVER commit this file.
-fs.writeFileSync(keyPath, privatePem, { mode: 0o600 });
-fs.writeFileSync(pubPath, publicPem);
+fs.writeFileSync(keyPath, privatePem, { mode: 0o600, flag: "wx" });
+fs.writeFileSync(pubPath, publicPem, { flag: "wx" });
 
 process.stdout.write(
   [

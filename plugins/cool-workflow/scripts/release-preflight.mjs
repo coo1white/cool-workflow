@@ -388,20 +388,10 @@ function checkReviewer(ctx) {
   } catch (error) {
     return finding("reviewer", "fail", `reviewer config does not resolve: ${error.message}`, { fix: fixExample });
   }
-  if (cfg.source === "none" || (!cfg.command && !cfg.endpoint)) {
-    return finding("reviewer", "fail", "no reviewer agent configured (CW_AGENT_COMMAND / CW_AGENT_ENDPOINT / agent-config.json)", { fix: fixExample });
+  if (!cfg.command) {
+    return finding("reviewer", "fail", "no reviewer agent configured (CW_AGENT_COMMAND / agent-config.json)", { fix: fixExample });
   }
   const from = { env: "CW_AGENT_COMMAND", file: "agent-config.json", flag: "--agent-command", auto: "auto-detect on PATH" }[cfg.source] || cfg.source;
-  if (!cfg.command) {
-    let ok = false;
-    try {
-      ok = ["http:", "https:"].includes(new URL(cfg.endpoint).protocol);
-    } catch {
-      ok = false;
-    }
-    if (!ok) return finding("reviewer", "fail", "CW_AGENT_ENDPOINT is not an http(s) URL", { fix: "export CW_AGENT_ENDPOINT=https://<agent host>/..." });
-    return finding("reviewer", "ok", "reviewer is an HTTP endpoint (not contacted by the doctor)");
-  }
   const { binary: bin, args: rest } = agentCommandArgv(String(cfg.command), cfg.args);
   const resolved = resolveReviewerBinary(bin, ctx.repoRoot, ctx.env);
   if (!resolved) {

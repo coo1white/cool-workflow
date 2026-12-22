@@ -165,8 +165,10 @@ function main() {
   // --frozen-lockfile` does not error when a lockfile is absent (it just
   // writes one) — the fail-closed cases this guards against (a missing or
   // wrong lock entry) already surface as a real "bun install" failure below.
+  // --ignore-scripts, like every install in the release workflows: no install
+  // script runs here; the bump needs none.
   const bumpOk =
-    runStep("bun install", "bun", ["install", "--frozen-lockfile"]) &&
+    runStep("bun install", "bun", ["install", "--frozen-lockfile", "--ignore-scripts"]) &&
     // --no-verdict reproduces release-auto-patch.mjs's bump, which passes
     // --content: an automatic minor adds its own reference footer line.
     runStep("bump:version", "npm", ["run", "bump:version", "--", VERSION, ...(NO_VERDICT ? ["--content"] : [])]) &&
