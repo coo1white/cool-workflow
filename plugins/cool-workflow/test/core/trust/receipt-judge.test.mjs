@@ -106,6 +106,23 @@ function body(over = {}) {
   const nowUnread = judgeReceipt(ok.id, ok, { gitHead: HEAD, treeDigest: null });
   assert.equal(nowUnread.code, "receipt-stale", "unreadable changes now: the receipt cannot be tied to the code");
   assert.match(nowUnread.reason, /could not read the uncommitted changes now/);
+  // Running the check again cannot help while the same file is there, so the
+  // reason names the usual cause and the next step shows it.
+  for (const v of [thenUnread, nowUnread]) {
+    assert.match(v.reason, /a new git repo with no commit in it, or a new file CW may not read: commit, ignore or move it/);
+    assert.equal(v.next, "git status --short --untracked-files=all");
+  }
+  // When it can be read now, running the check again does help.
+  const nowRead = judgeReceipt(blind.id, blind, { gitHead: HEAD, treeDigest: TREE });
+  assert.deepEqual([nowRead.code, nowRead.next], ["receipt-stale", "cw check -- npm test"]);
+  assert.match(nowRead.reason, /could not read the uncommitted changes when it was made, so receipt \S+ cannot be tied to the code$/);
+}
+
+// A receipt sealed over fields of the wrong type (anyone can work out a digest)
+// is refused; judging it must not throw.
+for (const over of [{ gitHead: 5 }, { treeDigest: 5 }, { exitCode: "0" }, { exitCode: null, signal: { toString: 1 } }, { cwd: null }, { startedAt: { toString: 1 } }, { stdout: { tail: 5 } }]) {
+  const r = sealReceipt(body(over));
+  assert.equal(judgeReceipt(r.id, r, CODE).code, "receipt-tampered", JSON.stringify(over));
 }
 
 // Signature: signed when a key is given; with a public key set, an unsigned

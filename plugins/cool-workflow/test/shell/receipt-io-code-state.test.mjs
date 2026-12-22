@@ -15,7 +15,8 @@ const REPO = "/repo";
 function fakeGit({ diffFails = false } = {}) {
   return (_repo, args) => {
     if (args[0] === "rev-parse" && args.includes("HEAD")) return `${HEAD}\n`;
-    if (args[0] === "rev-parse" && args.includes("--show-prefix")) return "\n";
+    if (args[0] === "rev-parse" && args.includes("--show-toplevel")) return `${REPO}\n`;
+    if (args[0] === "rev-parse" && args.includes("--show-cdup")) return "\n";
     if (args[0] === "status") return " M a.txt\0?? new.txt\0";
     if (args[0] === "diff") return diffFails ? undefined : "diff --git a/a.txt b/a.txt\n+x\n";
     return undefined;

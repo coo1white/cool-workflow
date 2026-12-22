@@ -18,7 +18,7 @@
 // into the plugin's versioned cache would change on every update).
 //
 // The command string is reused only when it is ONE simple command: no
-// pipe, `&`, `;`, redirect, subshell, backtick, `$` or newline. Then the
+// pipe, `&`, `;`, redirect, subshell, backtick, `$`, backslash or newline. Then the
 // shell splits `cw check --tee -- <cmd>` into the same words as `<cmd>`,
 // after three fixed words. Nothing from the input is quoted or built into
 // new syntax.

@@ -30,6 +30,9 @@ export function receiptIntact(raw) {
         return false;
     if (!Array.isArray(raw.argv) || !raw.argv.every((a) => typeof a === "string") || !isRecord(raw.stdout) || !isRecord(raw.stderr))
         return false;
+    const text = [raw.cwd, raw.startedAt, raw.endedAt, raw.stdout.tail, raw.gitHead ?? "", raw.treeDigest ?? "", raw.signal ?? ""];
+    if (!text.every((v) => typeof v === "string") || typeof (raw.exitCode ?? 0) !== "number")
+        return false;
     try {
         const digest = computeReceiptDigest(raw);
         return digest === raw.digest && raw.id === receiptIdFor(digest);
@@ -82,8 +85,8 @@ export function judgeReceipt(id, raw, code, publicKeyPem) {
         return refuse("receipt-no-git", `receipt ${id} was made outside a git repo with a commit, so it cannot be tied to the code`, `git add -A && git commit -m "save work" && ${again}`);
     }
     if (!raw.treeDigest || !code.treeDigest) {
-        const when = raw.treeDigest ? "now" : "when it was made";
-        return refuse("receipt-stale", `CW could not read the uncommitted changes ${when}, so receipt ${id} cannot be tied to the code`, again);
+        const [fix, next] = code.treeDigest ? ["", again] : [" (most often a new git repo with no commit in it, or a new file CW may not read: commit, ignore or move it, then run the check again)", "git status --short --untracked-files=all"];
+        return refuse("receipt-stale", `CW could not read the uncommitted changes ${raw.treeDigest ? "now" : "when it was made"}, so receipt ${id} cannot be tied to the code${fix}`, next);
     }
     if (raw.gitHead !== code.gitHead || raw.treeDigest !== code.treeDigest) {
         const now = raw.gitHead !== code.gitHead ? `now ${shortSha(code.gitHead)}` : "files changed since";

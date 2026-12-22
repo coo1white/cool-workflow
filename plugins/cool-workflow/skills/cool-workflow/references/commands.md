@@ -34,14 +34,16 @@ any failed check and lists them in `failedChecks`.
 ## Check
 
 ```bash
-cw check -- <command> [args...]
+cw check [--repo PATH] [--tee] [--quiet] [--json] -- <command> [args...]
 cw check list
 cw check show <receipt-id>
 ```
 
 `cw check` runs the command with no shell and keeps a receipt in
 `.cw/receipts/<id>.json`; a result cites it as `receipt:<id>`. It exits 1
-when the command did not exit 0 (the receipt is still kept).
+when the command did not exit 0 (the receipt is still kept). With `--tee`
+the command's stdout, stderr and exit code pass through unchanged, and the
+receipt line goes to stderr.
 `CW_CHECK_PRIVKEY` signs receipts; `CW_CHECK_PUBKEY` makes runs refuse
 unsigned ones.
 

@@ -3,8 +3,9 @@
 // refused. Reading an agent's result with more care (a block behind a label,
 // `{file, line}` objects, a note after a locator) must not open a way past the
 // gates: each bad result here was parked by 0.5.0, and let through by an early
-// form of those fixes. Beside them, good results that 0.5.0 turned down for no
-// fault of theirs, which complete now.
+// form of those fixes. So is a receipt from before a change CW does not see.
+// Beside them, good results that 0.5.0 turned down for no fault of theirs,
+// which complete now.
 //
 // Black box: `cw -q` with a local stub agent, never a model. The verdict worker
 // hands in the text under test, every other worker a plain good result.
@@ -22,8 +23,9 @@ const F = "`".repeat(3);
 const block = (obj) => `# R\n\n${F}cw:result\n${JSON.stringify({ summary: "s", findings: [], evidence: ["README.md:1"], ...obj })}\n${F}\n`;
 const p0 = '{"summary":"s","findings":["CRITICAL no auth on /admin"],"evidence":["README.md:1"]}';
 
-const agent = path.join(work, "agent.cjs");
-const underTest = path.join(work, "under-test.md");
+const stub = tmpWorkspace("cw-refused-before-stub-"); // not in the project: its files change
+const agent = path.join(stub, "agent.cjs");
+const underTest = path.join(stub, "under-test.md");
 fs.writeFileSync(agent, [
   'const fs = require("fs");',
   "const result = process.argv[2];",
@@ -76,6 +78,27 @@ for (const [what, text] of [
 ]) {
   const r = run(text);
   assert.deepEqual([r.status, r.exit], ["complete", 0], `${what}: accepted (${r.reason})`);
+}
+
+// A receipt in a project with a copied submodule: git, run in the copy, reads the
+// first folder, so a change in the copy went unseen and the receipt stayed good.
+{
+  const git = (dir, ...args) => assert.equal(spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args]).status, 0, args.join(" "));
+  const source = tmpWorkspace("cw-refused-before-source-");
+  for (const dir of [source, work]) {
+    if (dir === source) git(dir, "init", "-q");
+    git(dir, "add", "README.md");
+    git(dir, "commit", "-qm", "first");
+  }
+  git(work, "submodule", "add", "-q", source, "lib");
+  git(work, "commit", "-qm", "add lib");
+  fs.cpSync(path.join(work, "lib"), path.join(work, "lib-old"), { recursive: true });
+  const check = cw(["check", "--json", "--", process.execPath, "-e", ""], { cwd: work, env });
+  assert.equal(check.status, 0, check.stderr);
+  fs.writeFileSync(path.join(work, "lib-old", "README.md"), "# changed after the check\n");
+  const r = run(block({ evidence: ["README.md:1", `receipt:${JSON.parse(check.stdout).id}`] }));
+  assert.deepEqual([r.status, r.exit], ["parked", 2], "a receipt from before a change in a copied submodule: refused, as by 0.5.0");
+  assert.match(r.reason, /cites a receipt CW cannot accept/);
 }
 
 console.log("result-refused-before-smoke: ok");
