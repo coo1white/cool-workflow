@@ -14,15 +14,16 @@
 // Flags, each from xAI's own page (docs.x.ai/build/cli/headless-scripting,
 // read 2026-11-04): `-p <prompt>` runs one prompt and exits;
 // `--no-auto-update` is the one it names for scripts (no update step in a
-// worker run); `-m <model>` only when CW_GROK_MODEL is set, else grok's own
-// default; `--output-format json` prints one JSON record at the end.
+// worker run); `-m <model>` only when cw was given --agent-model or
+// CW_GROK_MODEL is set, else grok's own default; `--output-format json`
+// prints one JSON record at the end.
 //
 // The record, as grok 1.0.70 printed it on a real login (2026-11-04):
 // { "text", "stopReason", "sessionId", "usage": { input_tokens,
 // output_tokens, cache_read_input_tokens, ... }, "modelUsage": { "<model>":
 // {...} }, ... }. The answer is `text`; the model is the key of
 // `modelUsage` (the one that truly ran; more than one is joined with ","),
-// else CW_GROK_MODEL; `usage` is passed on as it is (its snake_case names
+// else the name asked for; `usage` is passed on as it is (its snake_case names
 // are the ones CW reads). Stdout that is not that record, or an empty
 // `text`, fails closed (no result.md), like a non-zero exit. The prompt is an argument, so a prompt
 // past the system's limit for one argument (Linux: 131072 bytes) fails at the
@@ -36,6 +37,7 @@ import {
   finishPlainTextRun,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor
 } from "./agent-adapter-core.mjs";
 
@@ -46,10 +48,10 @@ if (!inputPath || !resultPath) {
   process.exit(2);
 }
 
-const requestedModel = (process.env.CW_GROK_MODEL || "").trim();
+const askedModel = requestedModel((process.env.CW_GROK_MODEL || "").trim());
 const render = createRenderer({ env: process.env, stderr: process.stderr, label: "grok" });
 const transcriptPath = path.join(path.dirname(resultPath), "transcript.md");
-const args = ["-p", buildPrompt(inputPath), "--output-format", "json", "--no-auto-update", ...(requestedModel ? ["-m", requestedModel] : [])];
+const args = ["-p", buildPrompt(inputPath), "--output-format", "json", "--no-auto-update", ...(askedModel ? ["-m", askedModel] : [])];
 let stdoutText = "";
 let childStderr = "";
 
@@ -64,7 +66,7 @@ child.stdout.on("data", (chunk) => {
 
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
@@ -94,7 +96,7 @@ child.on("close", (code) => {
     process.exit(1);
   }
   const ran = record.modelUsage && typeof record.modelUsage === "object" ? Object.keys(record.modelUsage) : [];
-  const model = ran.length ? ran.join(",") : requestedModel || undefined;
+  const model = ran.length ? ran.join(",") : askedModel || undefined;
   const usage = record.usage && typeof record.usage === "object" ? record.usage : undefined;
   finishPlainTextRun({ label: "grok", code, stdoutText: record.text, childStderr, resultPath, model, usage });
 });

@@ -15,6 +15,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import * as pipelineCliModule from "../dist/shell/commands/pipeline-cli.js";
+import { persistStderr } from "../scripts/agents/agent-adapter-core.mjs";
+import { writeProgram } from "./helpers/program.mjs";
 import { tmpDir } from "./helpers/workspace.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
@@ -28,7 +30,7 @@ function stub(name, lines) {
 }
 
 const failing = stub("fail.js", [
-  'process.stderr.write("first line\\nENOTFOUND api.example.test marker-5c1 token=abcdef1234567890\\n");',
+  'process.stderr.write("Authorization: Bearer made-up-key-77\\nOTHER_API_KEY=made-up-key-88\\nENOTFOUND api.example.test marker-5c1 token=abcdef1234567890\\n");',
   "process.exit(3);",
 ]);
 const wrapperLike = stub("wrapper-like.js", [
@@ -82,6 +84,7 @@ try {
     assert.ok(found.length > 0, "a failed worker has logs/agent-stderr.log");
     assert.ok(found.every((text) => text.includes("ENOTFOUND api.example.test marker-5c1")), "the log keeps the agent's own words");
     assert.ok(found.every((text) => !text.includes("abcdef1234567890") && text.includes("[REDACTED]")), "a token in stderr is redacted");
+    assert.ok(found.every((text) => !text.includes("made-up-key")), "nor is a key in a header or a NAME_API_KEY= pair kept (every shape: redact-secrets.test.mjs)");
     console.log("agent-stderr: concurrent path keeps the reason in the log OK");
   }
 
@@ -104,6 +107,32 @@ try {
     assert.equal(lines[1], "  ! Status: parked — 0/14 workers", "the run-wide count says it counts workers, not a phase");
     assert.ok(!text.includes("Try: cw report --show"), "one Next, not a second Try");
     console.log("agent-stderr: parked terminal summary shows Why and Next OK");
+  }
+
+  // 4. A long stderr is cut at the front. The reason is at its end, and it
+  // must stay the log's last line, which `Why:` shows; a wrapper used to keep
+  // the start, and both logs ended in the cut note.
+  {
+    const long = stub("long.js", ['process.stderr.write("progress line\\n".repeat(1000) + "the true reason\\n");', "process.exitCode = 1;"]);
+    const text = pipelineCliModule.formatQuickstartHuman(run(repo("long"), long).result);
+    assert.match(text, /\n {7}the true reason\n/, "Why: shows the last line of a long stderr");
+    persistStderr(path.join(work, "wrapped", "result.md"), `${"progress line\n".repeat(1000)}the true reason\n`);
+    const kept = fs.readFileSync(path.join(work, "wrapped", "logs", "agent-stderr.log"), "utf8");
+    assert.match(kept, /^\[cut to the last 4096 of 14015 characters\]\n/, "a wrapper's log says it was cut");
+    assert.ok(kept.endsWith("\nthe true reason\n") && kept.length < 4200, "and ends in the reason");
+    // Each wrapper also held only the first megabyte of what the vendor wrote.
+    const agents = path.join(pluginRoot, "scripts", "agents");
+    const bin = path.join(work, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(work, "wrapped", "input.md"), "# Worker\n");
+    for (const [wrapper, cli, env] of [["claude-p", "claude"], ["claude-p", "claude", { CW_AGENT_STREAM: "0" }], ["codex", "codex"], ["gemini", "gemini"], ["opencode", "opencode"], ["copilot", "copilot"], ["antigravity", "agy"], ["grok", "grok"], ["muse", "muse"]]) {
+      fs.rmSync(path.join(work, "wrapped", "logs"), { recursive: true });
+      writeProgram(bin, cli, 'process.stderr.write("progress line\\n".repeat(100000) + "the true reason\\n"); process.exitCode = 1;');
+      const child = spawnSync(process.execPath, [path.join(agents, `${wrapper}-agent.js`), path.join(work, "wrapped", "input.md"), path.join(work, "wrapped", "result.md")], { env: { ...process.env, CW_AGENT_STREAM: "", CW_NO_STREAM: "", ...env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, stdio: "ignore", timeout: 60000 });
+      assert.equal(child.status, 1, cli);
+      assert.ok(fs.readFileSync(path.join(work, "wrapped", "logs", "agent-stderr.log"), "utf8").endsWith("\nthe true reason\n"), `${wrapper} ${JSON.stringify(env ?? {})}: over a megabyte of stderr, the reason is kept`);
+    }
+    console.log("agent-stderr: a long stderr keeps its last line OK");
   }
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

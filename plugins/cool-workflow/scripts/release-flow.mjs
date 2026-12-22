@@ -92,6 +92,11 @@ const require = createRequire(import.meta.url);
 const scriptsDir = import.meta.dirname;
 const pluginRoot = path.resolve(scriptsDir, "..");
 
+// The signing key is read once and taken out of this process's env, so no child
+// (the gate's build and tests, a live vendor check, the reviewer, npm, gh) gets it.
+const VERDICT_PRIVKEY = process.env.CW_RELEASE_VERDICT_PRIVKEY;
+delete process.env.CW_RELEASE_VERDICT_PRIVKEY;
+
 // ---- args ------------------------------------------------------------------
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -610,7 +615,7 @@ function resolveVerdictPrivateKey(value) {
  *  configured a signing key should never end up with the same on-disk state
  *  as one who didn't. */
 function signVerdictIfConfigured(resultPath) {
-  const raw = process.env.CW_RELEASE_VERDICT_PRIVKEY;
+  const raw = VERDICT_PRIVKEY;
   if (!raw || !raw.trim()) return;
   const pem = resolveVerdictPrivateKey(raw);
   const sigPath = `${resultPath}.sig`;
@@ -837,6 +842,7 @@ function preflightCut() {
   // `npm run release:doctor` and release-oneclick's stage 0. Here they run in
   // order and the first failure stops the cut (the doctor reports them all).
   const ctx = pf.createContext({ repoRoot });
+  const keyCtx = { ...ctx, env: { ...process.env, CW_RELEASE_VERDICT_PRIVKEY: VERDICT_PRIVKEY } };
   const stop = (f) => {
     if (f.status === "fail") die(f.message, f.detail || (f.fix ? `fix:  ${f.fix}` : undefined));
   };
@@ -846,7 +852,7 @@ function preflightCut() {
   // configured would push an unsigned verdict that fails only in CI. Fail
   // closed here instead, and also prove the configured key IS the committed
   // key (a wrong key signs "successfully" and still fails in CI).
-  stop(pf.checkSigningKey(ctx, { verifyMatch: true }));
+  stop(pf.checkSigningKey(keyCtx, { verifyMatch: true }));
 
   // (c) tag must not exist yet — a stale local tag makes cut() die at the very
   // last step ("tag 'vX.Y.Z' already exists") after everything else has run.

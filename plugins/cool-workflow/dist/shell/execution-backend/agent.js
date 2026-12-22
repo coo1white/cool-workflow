@@ -8,10 +8,11 @@ import * as path from "node:path";
 import { agentCommandArgv, messageOf, NETWORK_ENV_NAMES, substituteAgentArg } from "../../core/util/cli-args.js";
 import { CW_NEVER_FORWARD_ENV } from "./local.js";
 const PROVIDER_KEY_ENV_RE = /^(CW_|ANTHROPIC_|CLAUDE_|OPENAI_|GEMINI_|DEEPSEEK_|CODEX_|GOOGLE_|COHERE_|MISTRAL_|OLLAMA_|AZURE_|AWS_)/i;
-/** PATH and HOME, provider-key and proxy env, and USER (a vendor CLI reads it
- *  to find its own login in headless mode). Never a CW secret. */
+const PLAIN_ENV_RE = /^(PATH|HOME|USER|XDG_(CONFIG|DATA|STATE|CACHE)_HOME)$/;
+/** PATH and HOME, provider-key and proxy env, and where a vendor CLI finds its
+ *  own login in headless mode: USER and the XDG folders. Never a CW secret. */
 export function buildAgentChildEnv(baseEnv = process.env) {
-    const passes = (key) => ["PATH", "HOME", "USER"].includes(key) || PROVIDER_KEY_ENV_RE.test(key) || NETWORK_ENV_NAMES.has(key);
+    const passes = (key) => PLAIN_ENV_RE.test(key) || PROVIDER_KEY_ENV_RE.test(key) || NETWORK_ENV_NAMES.has(key);
     return Object.fromEntries(Object.entries(baseEnv).filter(([key]) => passes(key) && !CW_NEVER_FORWARD_ENV.has(key)));
 }
 export function parseAgentReport(stdout) {
@@ -68,6 +69,14 @@ export function reapRecordedVendor(pidFile) {
         return false;
     }
 }
+/** What a credential looks like. agent-adapter-core.mjs holds the same list, with notes; a test compares the two. */
+const SECRET_RE = new RegExp([
+    /\b(?:sk-[\w-]{20,}|[sr]k_(?:live|test)_\w{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|xai-\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|(?:npm|hf)_[a-z0-9]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}\b|eyJ[\w-]{10,}(?:\.[\w-]+)*)/,
+    /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:-{0,4}[^-]){0,8000}?-----END|(?:(?:[\s>|"',]|\\[nr])*(?:(?:Proc-Type|DEK-Info):[^\n\\]*|[\w+/=]{16,}))*)/,
+    /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+)?[^\s"'\\]+/,
+    /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|\S+)/,
+].map((re) => re.source).join("|"), "gi");
+export const redactSecrets = (text) => text.replace(SECRET_RE, (m) => m.slice(0, 4) + "***[REDACTED]");
 /** Keep a failed agent's stderr at <workerDir>/logs/agent-stderr.log
  *  (redacted, last 4096 bytes). A log the wrapper wrote itself wins. */
 function persistAgentStderr(workerDir, stderr) {
@@ -78,18 +87,18 @@ function persistAgentStderr(workerDir, stderr) {
         const file = path.join(workerDir, "logs", "agent-stderr.log");
         if (fs.existsSync(file))
             return;
-        text = text.replace(/\b(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|xox[bprs]-[A-Za-z0-9-]{20,}|Bearer\s+\S+|Authorization:\s*\S+|api[_-]?key[=:]\s*\S+|token[=:]\s*\S+)/gi, (m) => m.slice(0, 4) + "***[REDACTED]");
+        text = redactSecrets(text);
         const cap = 4096;
         if (text.length > cap)
-            text = text.slice(text.length - cap) + `\n  [cut to the last ${cap} of ${text.length} bytes]`;
+            text = `[cut to the last ${cap} of ${text.length} characters]\n${text.slice(-cap)}`; // the reason is at the end, and stays the last line
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, `${text}\n`, "utf8");
+        fs.writeFileSync(file, `${text}\n`, { flag: "wx" }); // fails on a link the agent left there, never writes through it
     }
     catch {
         /* diagnostics never break the run */
     }
 }
-const STDOUT_CAP = 32 * 1024 * 1024;
+const STDOUT_CAP = 8 * 1024 * 1024;
 /** Node's longest timer (24 days); a longer one would fire after 1 ms. */
 export const MAX_TIMER_MS = 2 ** 31 - 1;
 /** A wrapper that streams its agent's live view to the terminal holds this
@@ -98,6 +107,7 @@ export const DRIVE_TTY_CLAIM = path.join(os.tmpdir(), `cw-drive-tty-${process.pi
 /** Agents still at work. CW kills them when it exits itself (a second Ctrl-C, a closed stderr). */
 const running = new Map();
 process.on("exit", () => running.forEach((child, pidFile) => { child.kill("SIGKILL"); reapRecordedVendor(pidFile); }));
+process.on("SIGHUP", () => process.exit(129)); // a closed terminal; with no handler the exit above is skipped
 export function runAgent(config, job) {
     const { binary, args: rawArgs } = agentCommandArgv(String(config.command), config.args);
     const subst = {
@@ -140,8 +150,7 @@ export function runAgent(config, job) {
         // setEncoding holds back a character that is split over two chunks.
         child.stdout?.setEncoding("utf8").on("data", (chunk) => {
             job.onOutput?.();
-            if (stdout.length < STDOUT_CAP)
-                stdout += chunk;
+            stdout = (stdout.length > STDOUT_CAP ? stdout.slice(-STDOUT_CAP / 2) : stdout) + chunk; // the report is the last line: keep the end
         });
         child.stderr?.setEncoding("utf8").on("data", (chunk) => {
             job.onOutput?.();

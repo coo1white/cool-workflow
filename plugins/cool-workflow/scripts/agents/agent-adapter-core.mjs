@@ -46,6 +46,14 @@ function buildPrompt(inputPath, env = process.env) {
   return env.CW_RELEASE_REVIEW === "1" ? input : `${input}\n${RESULT_CONTRACT}`;
 }
 
+// The model to ask the vendor for. `--model NAME` after {{input}} {{result}} is
+// what `cw --agent-model NAME` puts there; it wins over the wrapper's own
+// variable (`own`). "" means: name no model, the vendor CLI picks.
+function requestedModel(own, args = process.argv.slice(4)) {
+  const at = args.indexOf("--model");
+  return (at >= 0 && String(args[at + 1] || "").trim()) || own || "";
+}
+
 function streamEnabled(env = process.env) {
   return env.CW_AGENT_STREAM !== "0" && env.CW_NO_STREAM !== "1";
 }
@@ -145,7 +153,7 @@ function createRenderer(opts = {}) {
   let claimed = false;
   const claim = () => {
     if (!claimFile || claimed) return;
-    try { fs.writeFileSync(claimFile, `${process.pid}\n`); claimed = true; } catch { /* advisory */ }
+    try { replaceFile(claimFile, `${process.pid}\n`); claimed = true; } catch { /* advisory */ }
   };
   const restoreCursor = () => {
     if (cursorHidden) { try { stderr.write(ANSI.showCursor); } catch { /* noop */ } cursorHidden = false; }
@@ -300,9 +308,10 @@ function createRenderer(opts = {}) {
     note(text) { this.text(text); },
     /** Stop the spinner + restore the terminal. Idempotent. */
     finishLive() { stop(); },
-    /** Persist the full transcript (narration + tool I/O) regardless of verbosity. */
+    /** Persist the full transcript (narration + tool I/O) regardless of verbosity, keys hidden:
+     *  a tool line holds the command the agent ran, and `cw report bundle` packs this file. */
     writeTranscript(filePath) {
-      try { fs.writeFileSync(filePath, `# Agent transcript\n\n${transcript.join("\n")}\n`, "utf8"); } catch { /* advisory */ }
+      try { replaceFile(filePath, redactSecrets(`# Agent transcript\n\n${transcript.join("\n")}\n`)); } catch { /* advisory */ }
     },
     isVerbose: () => verbose
   };
@@ -377,7 +386,13 @@ function compactToolArg(name, rawArg) {
   const s = String(rawArg || "").replace(/\s+/g, " ").trim();
   if (!s) return "";
   if (FILE_TOOLS.test(String(name || "")) && s.includes("/")) return s.split("/").filter(Boolean).pop() || s;
-  return s.length > 40 ? `${s.slice(0, 39)}…` : s;
+  return cut40(s);
+}
+// Keys go before the cut: half a key, or a login cut before its `@`, has no shape to know it by.
+function cut40(s) {
+  if (s.length <= 40) return s;
+  const safe = redactSecrets(s);
+  return safe.length > 40 ? `${safe.slice(0, 39)}…` : safe;
 }
 function toolLabel(name, rawArg) {
   const n = String(name || "").trim();
@@ -411,7 +426,7 @@ function summarizeToolResult(name, text, isError) {
     const first = raw.split("\n").map((l) => l.trim()).find(Boolean) || "";
     s = lines <= 1 && first ? first : `${lines} line${lines === 1 ? "" : "s"}`;
   } else s = `${lines} line${lines === 1 ? "" : "s"}`;
-  return s.length > 40 ? `${s.slice(0, 39)}…` : s;
+  return cut40(s);
 }
 
 function textFromEvent(ev) {
@@ -482,15 +497,54 @@ function flushJsonLines(provider, state, onLine) {
   }
 }
 
+// Write a new file; a link or pipe in its place is removed, never followed (a
+// folder there is an error, not removed: a path given by hand may be a mistake).
+// The agent may write in the worker folder, often from inside a sandbox; this
+// wrapper is outside it, so writing through a link the agent left there would
+// carry the agent's text to any file of the user. The same goes for a link in
+// place of the worker folder itself: its real place is noted before the agent starts.
+function realWorkerDir() {
+  try { return fs.realpathSync(path.dirname(process.argv[3] || "")); } catch { return ""; }
+}
+const WORKER_DIR = realWorkerDir();
+function refuseSwappedWorkerDir() {
+  if (WORKER_DIR && realWorkerDir() !== WORKER_DIR) throw new Error("the worker folder was swapped while the agent ran; refusing to write there");
+}
+function replaceFile(file, text) {
+  refuseSwappedWorkerDir();
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, text, { encoding: "utf8", flag: "wx" });
+}
+
 function writeResult(resultPath, resultText) {
   if (typeof resultText !== "string" || !resultText.trim()) {
     throw new Error("agent produced no final result");
   }
-  fs.writeFileSync(resultPath, resultText, "utf8");
+  replaceFile(resultPath, resultText);
 }
 
 function emitReport(model, usage, resultText) {
   process.stdout.write(JSON.stringify({ model, usage, result: resultText }));
+}
+
+// What a credential looks like. src/shell/execution-backend/agent.ts holds the
+// same list (this file is self-contained); redact-secrets.test.mjs compares the two.
+//   1. Known key shapes.
+//   2. Private key blocks. With no END line only the header and the key text after
+//      it go, so the words after a header someone only talks about stay.
+//   3. Headers, flags, and the login in a URL.
+//   4. `name=value`, `name: value` and JSON pairs. After `token:` and `api key:` a
+//      short word or number, a mark, or one more `name:` is plain text ("token: count",
+//      "Unexpected token: }", "max_token: 4096") and stays. A password can be a short
+//      word, so after `password:` and `secret:` it goes.
+const SECRET_RE = new RegExp([
+  /\b(?:sk-[\w-]{20,}|[sr]k_(?:live|test)_\w{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|xai-\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|(?:npm|hf)_[a-z0-9]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}\b|eyJ[\w-]{10,}(?:\.[\w-]+)*)/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:-{0,4}[^-]){0,8000}?-----END|(?:(?:[\s>|"',]|\\[nr])*(?:(?:Proc-Type|DEK-Info):[^\n\\]*|[\w+/=]{16,}))*)/,
+  /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+)?[^\s"'\\]+/,
+  /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|\S+)/,
+].map((re) => re.source).join("|"), "gi");
+function redactSecrets(text) {
+  return String(text).replace(SECRET_RE, (m) => `${m.slice(0, 4)}***[REDACTED]`);
 }
 
 // Drop the failed agent's stderr beside the worker's result.md so a `failed (exit
@@ -504,12 +558,15 @@ function persistStderr(resultPath, text) {
   let t = String(text || "").trim();
   if (!t || !resultPath) return;
   try {
-    t = String(t).replace(/\b(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|xox[bprs]-[A-Za-z0-9-]{20,}|Bearer\s+\S+|Authorization:\s*\S+|api[_-]?key[=:]\s*\S+|token[=:]\s*\S+)/gi, (match) => match.slice(0, 4) + "***[REDACTED]");
+    t = redactSecrets(t);
+    // Keep the end, where a CLI says why it failed; `Why:` shows the log's last line.
     const cap = 4096;
-    if (t.length > cap) t = t.slice(0, cap) + `\n  [truncated from ${t.length} bytes]`;
+    if (t.length > cap) t = `[cut to the last ${cap} of ${t.length} characters]\n${t.slice(-cap)}`;
     const dir = path.join(path.dirname(resultPath), "logs");
+    refuseSwappedWorkerDir();
+    if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmSync(dir);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "agent-stderr.log"), `${t}\n`, "utf8");
+    replaceFile(path.join(dir, "agent-stderr.log"), `${t}\n`);
   } catch {
     /* advisory only — diagnostics must never break the run */
   }
@@ -566,10 +623,13 @@ function recordVendorPid(child, env = process.env) {
 // left a bare `failed (exit 1)` and no log. Here it is written to
 // logs/agent-stderr.log like any other spawn failure, then the wrapper exits 1
 // (a failed hop, never a fabricated one). `cleanup` runs first (restore the
-// terminal, remove a prompt file).
+// terminal, remove a prompt file). The vendor never gets the usage signing key:
+// only cw-attest-wrap.js signs, and a vendor that has the key could sign too.
 function spawnVendor(label, command, args, options, resultPath, cleanup) {
+  // Nor CW_AGENT_ATTEST_PUBKEY: only cw checks, and its path names the folder the key pair was made in.
+  const { CW_AGENT_ATTEST_PRIVKEY: _key, CW_AGENT_ATTEST_PUBKEY: _pub, ...env } = process.env;
   try {
-    return spawn(command, args, options);
+    return spawn(command, args, { env, ...options });
   } catch (error) {
     if (typeof cleanup === "function") cleanup();
     let message = `${label} spawn failed: ${error && error.message}`;
@@ -615,6 +675,7 @@ export {
   finishPlainTextRun, // close a `<cli> -p` run whose answer is its plain stdout (copilot, antigravity, grok)
   recordVendorPid, // write the vendor child's PID to CW_AGENT_VENDOR_PIDFILE so cw can reap it on a timeout
   buildPrompt,
+  requestedModel, // --agent-model, else the wrapper's own model variable
   streamEnabled,
   traceEnabled,
   trace,
@@ -628,9 +689,11 @@ export {
   summarizeToolResult, // `⎿` result summary — shared so vendors derive it identically
   parseJsonLines,
   flushJsonLines,
+  replaceFile, // write a new file, never through a link the agent left in its place
   writeResult,
   emitReport,
   spawnVendor, // spawn a vendor CLI; a spawn that throws (E2BIG) is logged like any spawn failure
+  redactSecrets, // hide what looks like a credential before text goes to a file CW may share
   persistStderr, // save a failed agent's stderr to <workerDir>/logs/agent-stderr.log (shared by all wrappers)
   buildFailureDetail // fold in parsed partial stdout text when real stderr is empty (shared by all wrappers)
 };

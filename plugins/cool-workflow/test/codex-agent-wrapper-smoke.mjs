@@ -33,6 +33,10 @@ function shimDir(behavior) {
 const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
+if (${JSON.stringify(behavior)} === "early-exit") {
+  process.stderr.write("codex shim: not logged in\\n");
+  process.exit(7);
+}
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => input += chunk);
@@ -41,6 +45,10 @@ process.stdin.on("end", () => {
   if (${JSON.stringify(behavior)} === "crash") {
     process.stderr.write("codex shim boom");
     process.exit(3);
+  }
+  if (${JSON.stringify(behavior)} === "limit") {
+    process.stdout.write(JSON.stringify({ type: "turn.failed", error: { message: "usage limit reached" } }) + "\\n");
+    process.exit(1);
   }
   const finalPath = args[args.indexOf("--output-last-message") + 1];
   if (${JSON.stringify(behavior)} === "garbage") {
@@ -208,6 +216,21 @@ function main() {
     const crash = runWrapper(shimDir("crash"), inputPath, resultPath);
     assert.notEqual(crash.status, 0, "crashing codex exits nonzero");
     assert.ok(!fs.existsSync(resultPath), "no result.md on crash");
+
+    // codex that stops before it reads stdin, with a prompt larger than the
+    // pipe holds: the write fails with EPIPE, which used to crash the wrapper
+    // (exit 1, a stack trace, no log) and lose codex's own reason.
+    const bigInput = path.join(work, "big-input.md");
+    fs.writeFileSync(bigInput, `# Worker\n${"x".repeat(1024 * 1024)}\n`, "utf8");
+    const early = runWrapper(shimDir("early-exit"), bigInput, resultPath);
+    assert.equal(early.status, 7, `codex's own exit code is kept (stderr: ${early.stderr.slice(0, 200)})`);
+    assert.equal(early.stderr, "codex shim: not logged in\n", "codex's own words, no stack trace");
+    assert.match(fs.readFileSync(path.join(work, "logs", "agent-stderr.log"), "utf8"), /not logged in/, "and they are kept in the log");
+
+    // A failure told only on stdout: its reason used to be lost ("codex exited 1").
+    const limit = runWrapper(shimDir("limit"), inputPath, resultPath);
+    assert.equal(limit.status, 1);
+    assert.match(fs.readFileSync(path.join(work, "logs", "agent-stderr.log"), "utf8"), /^codex exited 1 .*usage limit reached\n$/, "the log holds codex's reason");
 
     const nofinal = runWrapper(shimDir("nofinal"), inputPath, resultPath);
     assert.notEqual(nofinal.status, 0, "missing final output fails closed");

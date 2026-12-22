@@ -60,6 +60,10 @@ if (${JSON.stringify(behavior)} === "auth-error") {
   emit({ type: "result", subtype: "error", is_error: true, result: "Gemini API error: please re-authenticate" });
   process.exit(1);
 }
+if (${JSON.stringify(behavior)} === "error-exit-0") {
+  process.stdout.write(JSON.stringify({ type: "result", subtype: "error", is_error: true, result: "Gemini API error: overloaded" }) + "\\n");
+  process.exit(0);
+}
 const emit = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 emit({ type: "system", subtype: "init" });
 emit({ type: "assistant", message: { model: "gemini-shim-model", content: "reading repo..." } });
@@ -145,6 +149,12 @@ function main() {
     const log = fs.readFileSync(logPath, "utf8");
     assert.ok(log.includes("Gemini API error: please re-authenticate"), "persisted log carries the PARSED stdout result");
     console.log("gemini: empty-stderr failure surfaces parsed stdout result (auth-style) OK");
+
+    // The same report with exit 0: the error text must not become the answer.
+    const quiet = runWrapper(shimDir("error-exit-0"), inputPath, resultPath);
+    assert.equal(quiet.status, 1, "a result event with is_error fails closed on exit 0");
+    assert.ok(!fs.existsSync(resultPath), "no result.md from an error event");
+    assert.match(fs.readFileSync(logPath, "utf8"), /reported an error \(exit 0\): Gemini API error: overloaded/, "the log says why");
   }
 
   {

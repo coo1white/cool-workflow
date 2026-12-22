@@ -10,9 +10,10 @@
 //
 // Flags, from Google's own codelab (codelabs.developers.google.com/
 // antigravity-cli-hands-on, read 2026-11-04): `-p <prompt>` runs one prompt
-// and exits. Nothing more: a model flag and `--output-format` are named only
-// by a third-party page, so this wrapper does not use them. agy uses the model
-// set in its own config; the report names no model (CW records `unreported`).
+// and exits. `--model <slug>` (antigravity.google/docs/cli/headless, read
+// 2026-12-22) only when cw was given --agent-model; an unknown name fails, agy
+// does not fall back. With none, agy uses the model set in its own config and
+// the report names no model (CW records `unreported`).
 //
 // The answer is agy's whole plain stdout. A non-zero exit or an empty
 // answer fails closed (no result.md). The prompt is an argument, so a prompt
@@ -27,6 +28,7 @@ import {
   finishPlainTextRun,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor
 } from "./agent-adapter-core.mjs";
 
@@ -39,7 +41,8 @@ if (!inputPath || !resultPath) {
 
 const render = createRenderer({ env: process.env, stderr: process.stderr, label: "antigravity" });
 const transcriptPath = path.join(path.dirname(resultPath), "transcript.md");
-const args = ["-p", buildPrompt(inputPath)];
+const askedModel = requestedModel();
+const args = ["-p", buildPrompt(inputPath), ...(askedModel ? ["--model", askedModel] : [])];
 let stdoutText = "";
 let childStderr = "";
 
@@ -55,7 +58,7 @@ child.stdout.on("data", (chunk) => {
 
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
@@ -68,5 +71,5 @@ child.on("error", (error) => {
 child.on("close", (code) => {
   render.finishLive();
   render.writeTranscript(transcriptPath);
-  finishPlainTextRun({ label: "antigravity", code, stdoutText, childStderr, resultPath, model: undefined });
+  finishPlainTextRun({ label: "antigravity", code, stdoutText, childStderr, resultPath, model: askedModel || undefined });
 });

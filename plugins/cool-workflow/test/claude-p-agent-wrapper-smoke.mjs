@@ -60,6 +60,10 @@ function shimDir(behavior) {
       "emit({ type: 'result', subtype: 'error', is_error: true, result: 'Please run /login' });",
       "process.exit(1);"
     );
+  } else if (behavior === "error-exit-0" || behavior === "empty") {
+    // A failed run that still exits 0, and an answer with no text, in both output modes.
+    const result = behavior === "empty" ? { type: "result", is_error: false, result: "" } : { type: "result", subtype: "success", is_error: true, result: "API Error: 529 overloaded" };
+    lines.push(`process.stdout.write(${JSON.stringify(JSON.stringify(result))} + "\\n");`);
   } else {
     // Capture invocation for assertions, then emit either the legacy JSON object
     // or stream-json NDJSON depending on the requested output format.
@@ -227,6 +231,40 @@ function main() {
     const log = fs.readFileSync(logPath, "utf8");
     assert.ok(log.includes("Please run /login"), "persisted log carries the PARSED stdout result, not just the bare exit code");
     console.log("wrapper: empty-stderr failure surfaces parsed stdout result (auth-style) ok");
+  }
+
+  // ---- 4c: a run that reports itself failed, or has no text, is no answer, though claude exits 0 ----
+  for (const env of [{}, { CW_AGENT_STREAM: "0" }]) {
+    for (const [behavior, reason] of [["error-exit-0", /reported an error \(exit 0\): API Error: 529 overloaded/], ["empty", /no result text/]]) {
+      fs.rmSync(resultPath, { force: true });
+      const child = runWrapper(shimDir(behavior), inputPath, resultPath, env);
+      const at = `${behavior} ${JSON.stringify(env)}`;
+      assert.equal(child.status, 1, `${at}: the wrapper exits 1`);
+      assert.ok(!fs.existsSync(resultPath), `${at}: no result.md, so the error text is never a worker's answer`);
+      assert.equal(child.stdout, "", `${at}: no report`);
+      assert.match(fs.readFileSync(path.join(work, "logs", "agent-stderr.log"), "utf8"), reason, `${at}: the log says why`);
+    }
+  }
+  console.log("wrapper: an error or an empty answer with exit 0 fails closed ok");
+
+  // ---- 4d: keys in what the agent ran or said do not reach transcript.md ------
+  {
+    const dir = tmpDir("cw-claude-keys-");
+    const event = { type: "assistant", message: { content: [
+      { type: "tool_use", id: "t", name: "Bash", input: { command: "curl https://x.test" } },
+      // Cut to 40 characters, these have no `@` or too few key characters left to know them by.
+      { type: "tool_use", id: "u", name: "Bash", input: { command: "psql postgres://application_user:made-up-pw-66@db.x.test/main" } },
+      { type: "tool_use", id: "v", name: "Bash", input: { command: `deploy --region x --with ${"s"}k-made-up-key-${"5".repeat(24)}` } },
+      { type: "text", text: "The .env file says SERVICE_API_KEY=made-up-key-99 on line 3." },
+    ] } };
+    const said = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "DATABASE is https://application_user:made-up-pw-66@db.x.test/main" }] } };
+    writeProgram(dir, "claude", `process.stdout.write(${JSON.stringify(`${JSON.stringify(event)}\n${JSON.stringify(said)}\n${JSON.stringify({ type: "result", result: "done" })}\n`)});`);
+    const child = runWrapper(dir, inputPath, resultPath);
+    assert.equal(child.status, 0, child.stderr);
+    const transcript = fs.readFileSync(path.join(work, "transcript.md"), "utf8");
+    assert.ok(!transcript.includes("made-up-key-99") && transcript.includes("SERVICE_API_***[REDACTED] on line 3."), `the key is hidden, the words stay: ${transcript}`);
+    assert.ok(!transcript.includes("made-up"), `nor is a part of a key left by the cut to 40 characters: ${transcript}`);
+    console.log("wrapper: transcript.md hides keys ok");
   }
 
   // ---- 5: doc-drift guard ----------------------------------------------------

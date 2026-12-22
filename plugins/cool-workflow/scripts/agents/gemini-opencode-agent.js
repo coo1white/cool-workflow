@@ -9,7 +9,8 @@
 //
 // Thin variant of the opencode runner: it sets the variant env (display label +
 // model) and delegates to opencode-agent.js, so run/parse/provenance live in ONE
-// place. Override the model with CW_GEMINI_MODEL (default google/gemini-3.7-flash).
+// place. Override the model with CW_GEMINI_MODEL (default google/gemini-3.7-flash);
+// cw --agent-model wins over it.
 // Requires opencode installed AND a "google" provider authed in opencode
 // (`opencode auth login` -> google). Without it, opencode exits nonzero and CW
 // fails closed - it never fabricates a result.

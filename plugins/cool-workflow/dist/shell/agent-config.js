@@ -77,8 +77,8 @@ const AGENTS_DIR = path.join(import.meta.dirname, "..", "..", "scripts", "agents
 function builtinScripts() {
     return JSON.parse(fs.readFileSync(path.join(AGENTS_DIR, "builtin-templates.json"), "utf8")).templates || {};
 }
-/** `builtin:<name>` as `node <script> {{input}} {{result}}`; the args come after. */
-function expandBuiltinAgent(command, args) {
+/** `builtin:<name>` as `node <script> {{input}} {{result}}`; the model --agent-model names and the args come after. */
+function expandBuiltinAgent(command, args, model) {
     if (!command || !command.startsWith("builtin:"))
         return { command, args };
     const name = command.slice("builtin:".length).trim();
@@ -87,10 +87,9 @@ function expandBuiltinAgent(command, args) {
         throw new Error(`Unknown builtin agent template "${name}" — available: ${Object.keys(scripts).join(", ")}`);
     }
     const script = path.join(AGENTS_DIR, scripts[name]);
+    const rest = model ? ["--model", "{{model}}", ...(args || [])] : args;
     // The command text is split on white space, so a script path with a space goes in args.
-    if (/\s/.test(script))
-        return { command: "node", args: [script, "{{input}}", "{{result}}", ...(args || [])] };
-    return { command: `node ${script} {{input}} {{result}}`, args };
+    return /\s/.test(script) ? { command: "node", args: [script, "{{input}}", "{{result}}", ...(rest || [])] } : { command: `node ${script} {{input}} {{result}}`, args: rest };
 }
 export const AGENT_FIX = 'Install an agent CLI such as Claude Code, then add -claude to your cw command, for one: cw -q "your question" -claude (or set CW_AGENT_COMMAND=builtin:claude). -codex, -gemini and -opencode work too.';
 /** The effective config; `source` names the layer the command came from. */
@@ -100,7 +99,7 @@ export function resolveAgentConfig(args = {}, env = process.env) {
     const fileCfg = loadAgentConfigFile(env);
     // Args come from the same layer as the command, never a lower one.
     const commandLayer = [flagCfg, envCfg, fileCfg].find((layer) => layer && layer.command !== undefined);
-    const { command, args: cfgArgs } = expandBuiltinAgent(commandLayer?.command, commandLayer ? commandLayer.args : flagCfg.args ?? envCfg.args ?? fileCfg?.args);
+    const { command, args: cfgArgs } = expandBuiltinAgent(commandLayer?.command, commandLayer ? commandLayer.args : flagCfg.args ?? envCfg.args ?? fileCfg?.args, flagCfg.model);
     const model = flagCfg.model ?? envCfg.model ?? fileCfg?.model;
     const flagLimit = timeLimit("--agent-timeout-ms", args.agentTimeoutMs ?? args["agent-timeout-ms"]);
     const timeoutMs = flagLimit ?? timeLimit("CW_AGENT_TIMEOUT_MS", trimmed(env.CW_AGENT_TIMEOUT_MS)) ?? fileCfg?.timeoutMs;
@@ -113,5 +112,5 @@ export function resolveAgentConfig(args = {}, env = process.env) {
         return { ...base, args: cfgArgs, source: "none" };
     // A found "gemini" is builtin:gemini-cli (builtin:gemini is opencode's).
     const template = detected === "gemini" ? "gemini-cli" : detected;
-    return { ...base, ...expandBuiltinAgent(`builtin:${template}`, undefined), model: model || `builtin:${template}`, source: "auto" };
+    return { ...base, ...expandBuiltinAgent(`builtin:${template}`, undefined, flagCfg.model), model: model || `builtin:${template}`, source: "auto" };
 }

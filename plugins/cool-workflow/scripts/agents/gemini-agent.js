@@ -23,6 +23,7 @@ import {
   parseJsonLines,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor,
   writeResult
 } from "./agent-adapter-core.mjs";
@@ -61,6 +62,7 @@ function recordJsonLine(line) {
     state.invalidJson = true;
     return;
   }
+  if (ev && ev.type === "result") state.isError = ev.is_error === true;
   // Prefer the final result event text; delta events are incremental fallback.
   if (ev.result && typeof ev.result === "string") {
     state.finalResult = ev.result;
@@ -72,11 +74,14 @@ function recordJsonLine(line) {
 
 render.action("gemini: reading the repo (read-only)…");
 
+// `gemini --model <id>`, only when cw was given --agent-model.
+const askedModel = requestedModel();
 const args = [
   "--output-format",
   "stream-json",
   "--approval-mode",
-  "plan"
+  "plan",
+  ...(askedModel ? ["--model", askedModel] : [])
 ];
 
 const child = spawnVendor("gemini", "gemini", args, {
@@ -99,7 +104,7 @@ child.stdout.on("data", (chunk) => {
 // Capture gemini's own stderr (do NOT inherit) so it can never corrupt the live region.
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
@@ -121,6 +126,13 @@ child.on("close", (code) => {
     persistStderr(resultPath, detail);
     process.stderr.write(`${detail}\n`);
     process.exit(code === null ? 1 : code);
+  }
+  // A run that reports itself failed is not an answer, though gemini exits 0.
+  if (state.isError) {
+    const detail = `gemini reported an error (exit 0): ${state.finalResult || "no reason given"}`;
+    persistStderr(resultPath, childStderr.trim() ? `${childStderr.trim()}\n${detail}` : detail);
+    process.stderr.write(`${detail}\n`);
+    process.exit(1);
   }
   if (state.invalidJson) {
     const detail = "gemini --output-format stream-json produced a non-JSONL stdout line - refusing to trust the result";

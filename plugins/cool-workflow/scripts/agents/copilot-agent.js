@@ -12,8 +12,8 @@
 // reference/copilot-cli-reference/cli-programmatic-reference, read
 // 2026-11-04): `-p <prompt>` runs one prompt and exits; `--allow-all-tools`
 // lets it use its tools with no approval prompt (stdin is closed, so a prompt
-// would wait for ever); `--model <m>` only when CW_COPILOT_MODEL is set,
-// else copilot's own default model.
+// would wait for ever); `--model <m>` only when cw was given --agent-model
+// or CW_COPILOT_MODEL is set, else copilot's own default model.
 //
 // The answer is copilot's whole plain stdout. A non-zero exit or an empty
 // answer fails closed (no result.md). The prompt is an argument, so a prompt
@@ -28,6 +28,7 @@ import {
   finishPlainTextRun,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor
 } from "./agent-adapter-core.mjs";
 
@@ -38,10 +39,10 @@ if (!inputPath || !resultPath) {
   process.exit(2);
 }
 
-const requestedModel = (process.env.CW_COPILOT_MODEL || "").trim();
+const askedModel = requestedModel((process.env.CW_COPILOT_MODEL || "").trim());
 const render = createRenderer({ env: process.env, stderr: process.stderr, label: "copilot" });
 const transcriptPath = path.join(path.dirname(resultPath), "transcript.md");
-const args = ["-p", buildPrompt(inputPath), "--allow-all-tools", ...(requestedModel ? ["--model", requestedModel] : [])];
+const args = ["-p", buildPrompt(inputPath), "--allow-all-tools", ...(askedModel ? ["--model", askedModel] : [])];
 let stdoutText = "";
 let childStderr = "";
 
@@ -57,7 +58,7 @@ child.stdout.on("data", (chunk) => {
 
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
@@ -70,5 +71,5 @@ child.on("error", (error) => {
 child.on("close", (code) => {
   render.finishLive();
   render.writeTranscript(transcriptPath);
-  finishPlainTextRun({ label: "copilot", code, stdoutText, childStderr, resultPath, model: requestedModel || undefined });
+  finishPlainTextRun({ label: "copilot", code, stdoutText, childStderr, resultPath, model: askedModel || undefined });
 });
