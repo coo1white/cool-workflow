@@ -81,8 +81,16 @@ assert.equal(hook("", {}, "Bash", "not json"), null, "bad input fails open");
 // hooks.json runs it on Bash, and keeps the tag guard.
 const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks.PreToolUse;
 const bash = hooks.filter((h) => h.matcher === "Bash").flatMap((h) => h.hooks.map((x) => x.command));
-assert.ok(bash.includes("node ${CLAUDE_PLUGIN_ROOT}/scripts/auto-receipt-hook.mjs"), "hooks.json runs the auto-receipt hook");
-assert.ok(bash.includes("node ${CLAUDE_PLUGIN_ROOT}/scripts/block-unapproved-tag.mjs"), "hooks.json keeps the tag guard");
+assert.ok(bash.some((c) => c.includes("${CLAUDE_PLUGIN_ROOT}/scripts/auto-receipt-hook.mjs")), "hooks.json runs the auto-receipt hook");
+assert.ok(bash.some((c) => c.includes("${CLAUDE_PLUGIN_ROOT}/scripts/block-unapproved-tag.mjs")), "hooks.json keeps the tag guard");
+// Each command starts its script from a plugin folder with a space in its path,
+// the root given as a variable or put into the text.
+const spaced = path.join(tmpDir("cw-auto-receipt-root-"), "my plugins (old)");
+fs.cpSync(path.join(ROOT, "scripts"), path.join(spaced, "scripts"), { recursive: true });
+for (const command of bash.flatMap((c) => [c, c.replaceAll("${CLAUDE_PLUGIN_ROOT}", spaced)])) {
+  const r = spawnSync("/bin/sh", ["-c", command], { env: { ...env, CLAUDE_PLUGIN_ROOT: spaced }, input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "npm test" } }), encoding: "utf8" });
+  assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+}
 
 // End to end: run what the hook hands back, through a shell, in a git repo.
 const repo = tmpDir("cw-auto-receipt-repo-");

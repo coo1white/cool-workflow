@@ -17,6 +17,7 @@
 // to shell out to `node -e` just to parse the stdin JSON — this runs as ONE
 // node process on the Bash-tool hot path. Behavior is kept line for line.)
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -31,6 +32,9 @@ const MARKETPLACE = ".claude-plugin/marketplace.json";
 function isCwRepo(root) {
   const committed = () => spawnSync("git", ["-C", root, "show", `HEAD:${MARKETPLACE}`], { encoding: "utf8" }).stdout;
   const onDisk = () => fs.readFileSync(path.join(root, MARKETPLACE), "utf8");
+  // A partial clone may hold the file's name but not its text, which is not fetched: then it counts as ours.
+  const git = (...args) => spawnSync("git", ["-C", root, ...args], { stdio: "ignore" }).status === 0;
+  if (git("rev-parse", "-q", "--verify", `HEAD:${MARKETPLACE}`) && !git("cat-file", "-e", `HEAD:${MARKETPLACE}`)) return true;
   return [onDisk, committed].some((read) => {
     try {
       return JSON.parse(read()).name === "cool-workflow";
@@ -131,7 +135,8 @@ function main(input) {
   // verdict filename is keyed on HEAD~1's sha, not HEAD's — the same
   // HEAD-or-HEAD~1 tolerance release.yml uses. Without this, a manual
   // retag of a cut-produced commit was always blocked (v0.2.3 recovery).
-  const PARENT = gitOut(["rev-parse", "HEAD~1"]) || "none";
+  // Not `rev-parse HEAD~1`, which in a partial clone starts a fetch when HEAD's commit is missing.
+  const PARENT = gitOut(["rev-list", "--missing=allow-any", "--first-parent", "--skip=1", "-n", "1", "HEAD"]) || "none";
   let GATE = "";
   let VERDICT = "";
   let MATCHED_C = "";
@@ -175,13 +180,13 @@ function main(input) {
   // also require a valid ed25519 signature on the verdict — closing the gap the
   // text match alone can't: a plain APPROVED text match can't tell a real reviewer
   // verdict from one typed by hand. Absent that public key, this block is a no-op
-  // (unchanged, text-match-only behavior). The verifier is spawned from the
-  // TARGET repo's own checkout (REPO_ROOT), exactly like the bash version — the
-  // repo being operated on supplies its own trust tooling.
+  // (unchanged, text-match-only behavior). The verifier is the one beside this
+  // hook, never the repo's copy: this runs before the user is asked about the
+  // command, and in a cloned repo that file is anyone's code.
   const PUBKEY = path.join(REPO_ROOT, ".cw-release", "verdict-signing.pub");
   if (fs.existsSync(PUBKEY)) {
     const SIG = `${VERDICT}.sig`;
-    const verifier = path.join(REPO_ROOT, "plugins", "cool-workflow", "scripts", "verify-verdict-signature.mjs");
+    const verifier = path.join(import.meta.dirname, "verify-verdict-signature.mjs");
     const verified =
       fs.existsSync(SIG) &&
       (() => {
@@ -196,6 +201,12 @@ function main(input) {
 
   return 0;
 }
+
+// In a partial clone git fetches an object it lacks, with a program the repo's own config names
+// (core.sshCommand, remote.*.uploadpack, an alias). Git 2.45 and newer can be told not to. An older
+// one may use only a transport of a name nobody can guess; an empty list would still allow "::x".
+process.env.GIT_NO_LAZY_FETCH = "1";
+process.env.GIT_ALLOW_PROTOCOL = crypto.randomUUID();
 
 let stdin = "";
 process.stdin.on("data", (d) => {
