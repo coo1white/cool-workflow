@@ -2,10 +2,10 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { judgeReceipt, receiptIntact, receiptOutcome } from "../../core/trust/receipt.js";
-import { messageOf } from "../../core/util/cli-args.js";
+import { messageOf, oneLine } from "../../core/util/cli-args.js";
 import { repoFolder } from "../fs-atomic.js";
 import { checkPublicKey, judgeStoredReceipt, listReceipts, loadReceipt, readCodeState, runCheck, saveReceipt } from "../receipt-io.js";
-import { checkGlyph, green, red, yellow } from "../term.js";
+import { checkGlyph, forTerminal, green, red, yellow } from "../term.js";
 const USAGE = "Usage: cw check -- <command> [args...]  (for one: cw check -- npm test)";
 export async function checkRunCli(positionals, options) {
     if (!positionals.length)
@@ -22,7 +22,7 @@ export async function checkRunCli(positionals, options) {
     catch (error) {
         if (!tee)
             throw error;
-        process.stderr.write(`cw: no receipt was kept: ${messageOf(error)}\n`);
+        process.stderr.write(forTerminal(`cw: no receipt was kept: ${messageOf(error)}\n`, process.stderr));
         return { exitCode: own };
     }
     const verdict = judgeReceipt(receipt.id, receipt, readCodeState(repo), checkPublicKey());
@@ -46,18 +46,18 @@ export async function checkRunCli(positionals, options) {
     };
     if (!tee)
         return { json: result, exitCode: passed ? undefined : 1 };
-    process.stderr.write(`${formatCheckRun(result)}\n`); // stdout held the command's own output
+    process.stderr.write(forTerminal(`${formatCheckRun(result, process.stderr)}\n`, process.stderr)); // stdout held the command's own output
     return { exitCode: own };
 }
-/** The one TTY line for `cw check` (piped output stays JSON). */
-export function formatCheckRun(json) {
+/** The one TTY line for `cw check` (piped output stays JSON), styled for `stream`. */
+export function formatCheckRun(json, stream = process.stdout) {
     const r = json;
     const what = `${r.argv.join(" ")} (${receiptOutcome(r)})`;
     if (!r.ok)
-        return `${red("✗")} failed: ${what} — receipt ${r.id} records it. Fix the failure, then run: ${r.next}`;
+        return `${red("✗", stream)} failed: ${what} — receipt ${r.id} records it. Fix the failure, then run: ${r.next}`;
     if (!r.usable)
-        return `${yellow("!")} passed: ${what}, but receipt ${r.id} cannot be cited: ${r.reason}. Next: ${r.next}`;
-    return `${green("✓")} passed: ${what} — receipt ${r.id}. Cite it as ${r.cite}. Next: ${r.next}`;
+        return `${yellow("!", stream)} passed: ${what}, but receipt ${r.id} cannot be cited: ${r.reason}. Next: ${r.next}`;
+    return `${green("✓", stream)} passed: ${what} — receipt ${r.id}. Cite it as ${r.cite}. Next: ${r.next}`;
 }
 export function checkListCli(options) {
     return listReceipts(repoFolder(options));
@@ -67,7 +67,7 @@ export function formatCheckList(json) {
     if (!entries.length)
         return "No receipts yet. Next: cw check -- npm test";
     return entries
-        .map((e) => `${checkGlyph(e.usable)} ${e.id}  ${(e.argv || ["?"]).join(" ")}  ${e.usable ? "usable" : e.reason}${e.startedAt ? `  ${e.startedAt}` : ""}`)
+        .map((e) => `${checkGlyph(e.usable)} ${oneLine(`${e.id}  ${(e.argv || ["?"]).join(" ")}  ${e.usable ? "usable" : e.reason}${e.startedAt ? `  ${e.startedAt}` : ""}`)}`)
         .join("\n");
 }
 export function checkShowCli(id, options) {
@@ -82,12 +82,12 @@ export function checkShowCli(id, options) {
 }
 export function formatCheckShow(json) {
     const r = json;
-    const lines = [`${checkGlyph(r.usable)} ${r.reason}`];
+    const lines = [`${checkGlyph(r.usable)} ${oneLine(r.reason)}`];
     if (receiptIntact(r.receipt)) {
-        lines.push(`  command: ${r.receipt.argv.join(" ")}`, `  folder:  ${path.basename(String(r.receipt.cwd))}`, `  ran:     ${r.receipt.startedAt} to ${r.receipt.endedAt}`, `  signed:  ${r.receipt.signature ? "yes (ed25519)" : "no"}`);
+        lines.push(`  command: ${oneLine(r.receipt.argv.join(" "))}`, `  folder:  ${oneLine(path.basename(String(r.receipt.cwd)))}`, `  ran:     ${oneLine(`${r.receipt.startedAt} to ${r.receipt.endedAt}`)}`, `  signed:  ${r.receipt.signature ? "yes (ed25519)" : "no"}`);
         if (r.receipt.stdout.tail)
             lines.push("  last output:", ...r.receipt.stdout.tail.split("\n").slice(-5).map((l) => `    ${l}`));
     }
-    lines.push(r.usable ? `  Cite it in a result's evidence as: ${r.cite}` : `  Next: ${r.next}`);
+    lines.push(r.usable ? `  Cite it in a result's evidence as: ${r.cite}` : `  Next: ${r.next.replace(/\n/g, "\\u000a")}`); // a space would make another command of it
     return lines.join("\n");
 }

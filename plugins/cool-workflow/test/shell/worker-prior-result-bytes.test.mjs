@@ -24,7 +24,7 @@ function quoted(text) {
   const next = { id: "assess:a", phase: "Assess", status: "running", prompt: "p", includePriorResults: true };
   const run = { id: "r1", cwd, phases: [{ name: "Map", taskIds: [done.id] }, { name: "Assess", taskIds: [next.id] }], tasks: [done, next], paths };
   const input = fs.readFileSync(prepareWorker(run, next).inputPath, "utf8");
-  return input.split("----- BEGIN PRIOR RESULT: map:a (Map) -----\n")[1].split("\n----- END PRIOR RESULT")[0];
+  return input.split(/^----- BEGIN PRIOR RESULT: map:a \(Map\) sha256:[0-9a-f]{64} -----\n/m)[1].split("\n----- END PRIOR RESULT")[0];
 }
 
 const note = `\n\n[prior result truncated to ${LIMIT} bytes]`;

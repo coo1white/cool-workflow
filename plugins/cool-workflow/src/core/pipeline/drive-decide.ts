@@ -2,6 +2,7 @@
 // run, retry or park, what the final status is. shell/drive.ts does the I/O.
 
 import { RunPhase, RunTask, StateCommit, WorkflowRun } from "../state/types.js";
+import { oneLine } from "../util/cli-args.js";
 
 export type DriveStepAction = "dispatch" | "fulfill" | "accept" | "commit" | "park" | "blocked" | "complete";
 export type DriveStepStatus = "ok" | "parked" | "blocked" | "failed" | "complete";
@@ -139,7 +140,7 @@ export function shortHopReason(reason: string): string {
   const timeout = /timed out after (\d+)ms/.exec(reason);
   if (timeout) return `timed out after ${shortDuration(Number(timeout[1]))}`;
   const dash = reason.indexOf(" — ");
-  const tail = (dash >= 0 ? reason.slice(dash + 3) : reason).trim();
+  const tail = oneLine(dash >= 0 ? reason.slice(dash + 3) : reason).trim();
   return tail.length > 120 ? `${tail.slice(0, 119)}…` : tail;
 }
 

@@ -18,42 +18,56 @@ function isSafeHref(href: string): boolean {
   return /^(https?|mailto)$/i.test(scheme[1]);
 }
 
-/** Bold and links, over already-escaped text. */
+/** Bold and links, over already-escaped text; a code span and a link target stay as written (the
+ *  stars of `src/**`). The `\` that report.ts puts before a first `#` or bullet is not shown. */
 function inline(text: string): string {
-  return escapeHtml(text)
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((\S+?)\)/g, (whole: string, label: string, href: string) => (isSafeHref(href) ? `<a href="${href}">${label}</a>` : whole));
+  const asWritten = (raw: string): string => raw.replace(/[*[]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return escapeHtml(text.replace(/^\s*\\(?=[#=-]|[*+]\s)/, ""))
+    .replace(/`[^`]+`/g, asWritten)
+    .replace(/\[([^[\]]+)\]\(((?:\([^()\s]*\)|[^()\s])+)\)/g, (whole: string, label: string, href: string) => (isSafeHref(href) ? `<a href="${asWritten(href)}">${label}</a>` : whole))
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 }
 
 const isTableRule = (line: string): boolean => /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(line.trim());
 const tableCells = (line: string): string[] => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
 function renderTable(rows: string[]): string {
-  const [head, ...rest] = rows.filter((row) => !isTableRule(row)).map(tableCells);
+  const [head, ...rest] = rows.filter((row, i) => i !== 1 || !isTableRule(row)).map(tableCells);
   const th = (head || []).map((c) => `<th>${inline(c)}</th>`).join("");
   const trs = rest.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("");
   return `<table><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table>`;
 }
 
+/** The code fence (its indent, then its marks) open after `line`, given the one open before it; "" is none.
+ *  As in Markdown, marks four or more columns further in than the open ones are code, not its end. */
+export function fenceAfter(line: string, open: string): string {
+  const mark = line.replace(/\t/g, "    ").match(/^((?:\s|[-*+]\s|\d+[.)]\s)*)(`{3,}(?!`)(?![^]*`)|~{3,})([^]*)$/);
+  if (!mark) return open;
+  if (!open) return mark[1].replace(/\S/g, " ") + mark[2];
+  return mark[2].startsWith(open.trim()) && !(mark[1] + mark[3]).trim() && mark[1].length < open.search(/\S/) + 4 ? "" : open;
+}
+
 /** report.md to a full page. All text is escaped; nothing is raw HTML. */
 export function reportToHtml(markdown: string, title = "Report"): string {
-  const lines = markdown.split("\n");
-  // "- Verdict: WORD" becomes the stamp by the title, not a bullet.
-  const verdict = (markdown.match(/^- Verdict: (\S+)$/m) || [])[1];
+  const lines = markdown.split(/\r?\n/);
+  // The header's "- Verdict: WORD" becomes the stamp by the title, not a bullet.
+  const verdictAt = lines.findIndex((line) => /^- Verdict: \S+$/.test(line));
+  const verdict = lines[verdictAt]?.slice("- Verdict: ".length);
   const body: string[] = [];
-  let inCode = false;
+  let fence = "";
   let listDepth = 0;
   const closeLists = (): void => {
     while (listDepth > 0) { body.push("</ul>"); listDepth--; }
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.trim().startsWith("```")) {
-      body.push(inCode ? "</code></pre>" : "<pre><code>");
-      inCode = !inCode;
+    const next = fenceAfter(line, fence);
+    if (next !== fence) {
+      body.push(fence ? "</code></pre>" : "<pre><code>");
+      fence = next;
       continue;
     }
-    if (inCode) { body.push(escapeHtml(line)); continue; }
+    if (fence) { body.push(escapeHtml(line)); continue; }
     if (line.trim().startsWith("|")) {
       const table: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith("|")) table.push(lines[i++]);
@@ -71,7 +85,7 @@ export function reportToHtml(markdown: string, title = "Report"): string {
     }
     const bullet = line.match(/^(\s*)-\s+(.*)$/);
     if (bullet) {
-      if (bullet[2].startsWith("Verdict: ")) continue;
+      if (i === verdictAt) continue;
       const depth = bullet[1].length > 0 ? 2 : 1;
       while (listDepth < depth) { body.push("<ul>"); listDepth++; }
       while (listDepth > depth) { body.push("</ul>"); listDepth--; }
@@ -82,7 +96,7 @@ export function reportToHtml(markdown: string, title = "Report"): string {
     // A two-space continuation line folds into the previous bullet.
     const last = body[body.length - 1];
     if (listDepth > 0 && line.startsWith("  ") && last && last.endsWith("</li>")) {
-      body[body.length - 1] = `${last.slice(0, -5)} ${inline(line.trim())}</li>`;
+      body.splice(-1, 1, last.slice(0, -5), `${inline(line.trim())}</li>`);
       continue;
     }
     closeLists();

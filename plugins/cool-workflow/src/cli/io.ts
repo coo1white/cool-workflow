@@ -2,7 +2,7 @@
 
 import { formatHelp } from "../core/format/help.js";
 import { safeJsonStringify } from "../core/format/safe-json.js";
-import { bold } from "../shell/term.js";
+import { bold, forTerminal } from "../shell/term.js";
 
 /** Bold ONLY the fixed "Cool Workflow" header line of `formatHelp()`'s
  *  plain text. */
@@ -16,5 +16,5 @@ export function styledHelp(): string {
  *  useful (or large enough to blow V8's string limit) prints a small
  *  overflow notice instead of hundreds of MB. */
 export function printJson(value: unknown): void {
-  process.stdout.write(`${safeJsonStringify(value)}\n`);
+  process.stdout.write(forTerminal(`${safeJsonStringify(value)}\n`, process.stdout));
 }

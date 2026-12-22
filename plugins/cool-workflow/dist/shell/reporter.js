@@ -1,5 +1,6 @@
 // shell/reporter.ts — the end-of-run summary (a real terminal only). stdout
 // never carries styling into a pipe.
+import { oneLine } from "../core/util/cli-args.js";
 import { dim, green, yellow, nextHint, tryHint } from "./term.js";
 /** The `cw -q` end-of-run summary, on a terminal only, styled for stdout.
  *  `why`: why the run stopped, then the agent's last stderr line if any.
@@ -26,7 +27,7 @@ export function formatQuickstartSummary(f, opened) {
         }
         if (stopped) {
             // Say why, and the one command that goes on from here.
-            f.why.forEach((line, index) => lines.push(`  ${index === 0 ? `${dim("Why:", out)} ` : "     "}${line}`));
+            f.why.forEach((line, index) => lines.push(`  ${index === 0 ? `${dim("Why:", out)} ` : "     "}${oneLine(line)}`));
             lines.push(opened ? openedLine : `  ${tryHint("cw report --open", out)}`);
             lines.push(`  ${nextHint(`cw --resume --run ${f.runId}`, out)}`);
             return lines.join("\n");

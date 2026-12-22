@@ -36,7 +36,7 @@ import { acceptResult, prepareWorker, WorkerFiles } from "./worker.js";
 import { commitRun } from "./commit.js";
 import { writeReport } from "./report.js";
 import { AgentDelegationConfig, AgentOutcome, DRIVE_TTY_CLAIM, MAX_TIMER_MS, runAgent } from "./execution-backend/agent.js";
-import { phaseProgressLine } from "./term.js";
+import { forTerminal, phaseProgressLine } from "./term.js";
 
 export interface DriveOptions {
   agentConfig: AgentDelegationConfig;
@@ -67,7 +67,7 @@ function progressEnabled(): boolean {
 }
 
 function emitProgress(message: string): void {
-  if (progressEnabled()) process.stderr.write(`[drive] ${message}\n`);
+  if (progressEnabled()) process.stderr.write(forTerminal(`[drive] ${message}\n`, process.stderr));
 }
 
 function shouldStreamAgentStderr(): boolean {

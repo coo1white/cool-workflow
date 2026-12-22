@@ -133,6 +133,8 @@ export function runCheck(argv, options) {
             from.pause(); // a slow reader: let the command wait, not CW's memory grow
             sink.once("drain", () => from.resume());
         });
+        // CW stops before its command only when its reader left (cli/entry.ts): the command does not live on.
+        process.once("exit", () => child.kill());
         copy(child.stdout, out, options.tee ? process.stdout : options.echo ? process.stderr : null);
         copy(child.stderr, err, options.tee || options.echo ? process.stderr : null);
         child.on("error", (error) => {

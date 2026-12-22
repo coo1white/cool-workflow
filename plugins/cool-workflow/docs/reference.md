@@ -120,11 +120,14 @@ question -> plan (the app's phases and tasks)
 ```
 
 - Each worker gets a folder, `.cw/runs/<run-id>/workers/<worker-id>/`, with
-  `input.md` (the task) and `manifest.json`.
+  `input.md` (the task) and `manifest.json`. Results of earlier phases are
+  quoted there as data, each between two marker lines that hold the quoted
+  text's sha256: a result cannot write its own end marker, and so cannot
+  pass the text after it off as CW's.
 - The agent writes `result.md`. CW reads it and runs the
   [accept gates](#accept-gates).
 - A refused result is tried again. Its reason goes at the top of the next
-  `input.md`, under "## Previous Attempt". After 3 tries the worker is
+  `input.md`, under "## Previous Attempt", on one line. After 3 tries the worker is
   parked and the run stops `parked`.
 - A parallel phase runs up to the workflow's `maxConcurrentAgents` agents at
   once.
@@ -282,11 +285,14 @@ saved files each time. Making it never runs a command and never asks git.
   and `Verdict:` (`PASS`, `RUNNING`, `FAILED` or `QUEUED`).
 - **## Answer**: the verdict task's summary and its evidence, one
   `path:line` (or `receipt:<id>`) per line, and where the full result is.
-  Missing when no verdict task finished.
+  Missing when no verdict task finished. A heading mark in the summary is
+  written `\#`, so the agent's words cannot look like a section of CW's own
+  (`report.html` shows it as `#`); a `# note` in a code fence stays as it is.
 - **## Check Receipts**: each receipt the run cited. Only there when the
   run cited one.
 - **## Phase Status**: a table of phases, with done and total tasks.
-- **## Results**: each accepted result, in full, under `### <taskId>`.
+- **## Results**: each accepted result, in full, under `### <taskId>`. When
+  a result leaves a code fence open, CW adds the closing mark after it.
 - **## Pending Tasks**: tasks not done, with their last error.
 - **## Telemetry**: how many agent hops were `attested`, `unattested` or
   `absent`; the models the agents named (self-reported, never checked by
@@ -483,10 +489,11 @@ it makes is refused.
 
 An accepted receipt is copied into the run
 (`.cw/runs/<run-id>/receipts/<id>.json`). The report lists it under
-`## Check Receipts`, and where the verdict cites it the evidence line
-reads `receipt:<id> — verified by receipt <id> (exit 0 at <sha>):
-<command>`. `cw report bundle` takes the receipt along. The run's copy
-counts when the one in `.cw/receipts/` is gone.
+`## Check Receipts`, and where the verdict cites it a line of CW's own
+stands under the evidence entry: `CW: verified by receipt <id> (exit 0 at
+<sha>): <command>`. The same words inside an entry are the agent's.
+`cw report bundle` takes the receipt along. The run's copy counts when the
+one in `.cw/receipts/` is gone.
 
 ## The gates
 
@@ -724,11 +731,11 @@ bundle is kept. CW cannot make that party itself.
 ### What an agent gets
 
 CW starts the agent argv-style (`shell: false`), in the repository folder,
-with stdin closed and a short, fixed env: `PATH`, `HOME`, `USER`, the
-folders an agent CLI may keep its login in (`XDG_CONFIG_HOME`,
-`XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`), provider-key names
-(`CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `GEMINI_`, ...) and the proxy
-and CA settings. These are never passed on, whatever
+with stdin closed and a short, fixed env: `PATH`, `HOME`, `USER`, `TERM`,
+`NO_COLOR`, the folders an agent CLI may keep its login in
+(`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`),
+provider-key names (`CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `GEMINI_`,
+...) and the proxy and CA settings. These are never passed on, whatever
 their prefix (`CW_NEVER_FORWARD_ENV` in
 `src/shell/execution-backend/local.ts`):
 
@@ -767,7 +774,12 @@ Every command keeps to these. Scripts may rely on them.
 1. **Streams.** stdout is data: the JSON result when piped or with
    `--json`. stderr is for people: progress, prompts, errors. A piped run
    that goes well writes nothing to stderr. Piped output has no escape
-   bytes and no `\r`.
+   bytes and no `\r`; only `cw report --show` gives `report.md` as it is.
+   On a terminal, a control or bidi character in text CW did not write (an
+   agent's result, a stored receipt, a received bundle) shows as its
+   `\uXXXX` code, so it cannot move the cursor, hide a line or set the
+   title. A line break in a value shown on one line becomes a space, or
+   `\u000a` in an error or a command to run again.
 2. **Line forms.** An error is `cw: <what went wrong>`, then
    `Try: <command>`. Every stop names one next command. Going on with a run
    is always `cw --resume --run <id>`.
@@ -776,14 +788,21 @@ Every command keeps to these. Scripts may rely on them.
 4. **Stable shapes.** `--json` keys, exit codes and flags do not change
    shape. Human text and HTML may change. A later release may add a JSON
    field; do not depend on field order.
-5. **Color.** Only on a TTY. Off with `NO_COLOR`, `CW_NO_COLOR`,
-   `--no-color` or `TERM=dumb`; forced with `FORCE_COLOR`. Color is never
-   the only sign: `✓` and `!` say the same.
+5. **Color.** Only on a TTY; stdout and stderr are each asked about their
+   own text. Off with `NO_COLOR`, `CW_NO_COLOR`, `--no-color` or
+   `TERM=dumb`; forced with `FORCE_COLOR`. The first four also hold for a
+   wrapper's live view; `FORCE_COLOR` is not passed on to the agent. Color
+   is never the only sign: `✓` and `!` say the same.
 6. **Lines, not redraws.** CW adds lines at the end; a sign of life is a
    new line, at least every 10 s while an agent works. (A wrapper's live
-   view of its own agent may redraw in place on a TTY.)
+   view of its own agent may redraw in place on a TTY, but not with
+   `TERM=dumb`: there it draws nothing.)
 7. **A broken pipe is not an error.** When the reader goes away early
-   (`cw check list --json | head -1`), CW stops quietly with exit 0.
+   (`cw check list --json | head -1`), CW stops quietly. The exit code
+   stays the command's own: 0 for a list, 1 for a bundle that failed its
+   check. A command that was still at work ends there with 1, never 0: a
+   run goes on with `cw --resume`; `cw check --tee` stops the command it
+   runs and keeps no receipt.
 8. **Speed and size.** `cw version` and `cw help` answer in under 100 ms.
    The `cw help` front page has at most five entries before "More
    commands".

@@ -15,6 +15,10 @@ export function isRecord(value) {
 export function messageOf(error) {
     return error instanceof Error ? error.message : String(error);
 }
+/** Control characters (not tab) become spaces: a value from an agent or a file cannot start a line. */
+export function oneLine(value) {
+    return value.replace(/[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/g, " ");
+}
 /** The first `name` in the PATH dirs, or undefined. The caller hands in
  *  the file test. */
 export function findProgram(name, env, isFile) {
