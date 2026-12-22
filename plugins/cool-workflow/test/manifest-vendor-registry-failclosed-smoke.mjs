@@ -81,4 +81,21 @@ for (const [name, source] of invalid) {
   fs.rmSync(root, { recursive: true, force: true });
 }
 
+// A manifest that names a skills folder must name one that is there, from the
+// folder a host reads the manifest in (a `.<vendor>-plugin/` file: its plugin).
+{
+  const repoRoot = path.resolve(pluginRoot, "..", "..");
+  const { results } = JSON.parse(spawnSync(process.execPath, [generator, "--check"], { encoding: "utf8" }).stdout);
+  let named = 0;
+  for (const { path: file } of results) {
+    const { skills } = JSON.parse(fs.readFileSync(path.join(repoRoot, file), "utf8"));
+    if (!skills) continue;
+    named += 1;
+    const dir = path.dirname(path.join(repoRoot, file));
+    const base = path.basename(dir).endsWith("-plugin") ? path.dirname(dir) : dir;
+    assert.ok(fs.existsSync(path.join(base, skills, "cool-workflow", "SKILL.md")), `${file}: "skills" names a folder with no CW skill: ${skills}`);
+  }
+  assert.ok(named > 0, "no manifest names a skills folder: this check looks at nothing");
+}
+
 process.stdout.write("manifest-vendor-registry-failclosed-smoke: ok\n");

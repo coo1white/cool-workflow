@@ -3,11 +3,14 @@ name: deploy-check
 description: >-
   Verify Cool Workflow release, publish, deploy, or package readiness. Use when
   Codex must check build/test gates, generated manifests,
-  dist/source contract, changelog/release notes, npm package contents, or
+  dist/source contract, release notes, npm package contents, or
   pre-tag risk before shipping.
 ---
 
 # Deploy Check
+
+This skill is for cool-workflow's own repository. Run the `npm`
+commands below in `plugins/cool-workflow/`.
 
 ## Overview
 
@@ -19,7 +22,7 @@ user receives matches the source, docs, manifests, and stated capability.
 1. Confirm the intended capability and release scope.
 2. Inspect branch status and generated artifact drift.
 3. Run the deterministic gates.
-4. Check docs/man-page coverage for shipped behavior.
+4. Check that `docs/reference.md` covers the shipped behavior.
 5. Check package contents and `dist/` policy.
 6. Report risk before any tag or publish step.
 

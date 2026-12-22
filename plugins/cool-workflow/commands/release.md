@@ -1,8 +1,13 @@
 ---
-description: Prepare a release (step 1 of 2) — version bump and PR. Cutting the tag is a separate operator-only step.
+description: cool-workflow maintainers only — prepare an operator's cut of cool-workflow itself (step 1 of 2), version bump and PR. Not for releasing your own project.
 ---
 
-A release is TWO steps (see `docs/reference.md`, "Release (operator runbook)"). This
+Stop if this is not cool-workflow's own repository, and say so: this command
+releases nothing else. For a patch or a minor, first tell the user that CI
+releases those by itself when a PR merges (`docs/reference.md`, "Automatic
+releases"), and go on only if they still want an operator's cut.
+
+An operator's cut is TWO steps (see `docs/reference.md`, "Release (operator runbook)"). This
 command does ONLY step 1, the agent-prep half. Step 2 — running the gate,
 the independent reviewer, signing the verdict, creating the tag, and
 publishing — is the OPERATOR's own command, `npm run release -- X.Y.Z`, run
@@ -20,7 +25,7 @@ Steps, in order — stop at the first failure:
    a one-sentence description of the capability this release adds.
 
 2. Run `npm run bump:version -- X.Y.Z --content` to stamp every version
-   surface and auto-fill content placeholders (docs, README).
+   surface and add the footer line of `docs/reference.md`.
 
 3. Run a full clean rebuild (`npm run build`) and confirm it is clean.
 

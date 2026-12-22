@@ -1,4 +1,4 @@
 interface:
   display_name: "PR Review"
-  short_description: "Review pull requests with cited findings."
-  default_prompt: "Use $pr-review to review this pull request."
+  short_description: "Review Cool Workflow pull requests with cited findings."
+  default_prompt: "Use $pr-review to review this Cool Workflow pull request."

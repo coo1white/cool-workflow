@@ -6,8 +6,11 @@
 // only ever covered the agent's reported USAGE, never the CW-rendered report — so
 // that sentence was false. The honest claim: usage is signed; the record is
 // hash-chained / tamper-evident; the report text itself is NOT signed; CW holds no
-// private key. (A later cycle adds real result/report coverage and strengthens the
-// wording to match.)
+// private key. (A later cycle added real result/report coverage, and the section
+// went on to say "Your agent signs its findings". That was false for anyone on the
+// default settings: no agent flag starts a signing wrapper, so every such bundle is
+// `trust: unsigned`, and an edit with the digests made again still verifies. The
+// section must say what the default is, and that signing needs a key.)
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,8 +35,15 @@ assert.doesNotMatch(flat, /signature no longer matches/i, "must not claim a sign
 assert.doesNotMatch(flat, /Every agent step is recorded, signed/i, "must not claim every step's content is signed");
 assert.doesNotMatch(flat, /the report (can ?not|can't) be (tampered|altered|forged|changed)/i, "must not overclaim the report is wholesale tamper-proof");
 
-// The now-true FORWARD claim is present: findings are signed and verified unaltered.
-assert.match(flat, /signs its findings/i, "states the agent signs its findings");
+// The default comes first: nothing is signed until a key is set.
+const byDefault = flat.search(/by default nothing is signed/i);
+assert.ok(byDefault >= 0, "says that by default nothing is signed");
+assert.match(flat, /trust: unsigned/, "names the trust line a default bundle prints");
+assert.match(section, /reference\.md#turn-signing-on\)/, "links to how to turn signing on");
+assert.doesNotMatch(readme, /only the public key/i, "a default bundle has no public key: do not promise a key check");
+
+// The FORWARD claim, true once a key is set: findings are signed and verified unaltered.
+assert.ok(flat.search(/signs its findings/i) > byDefault, "states the agent signs its findings, after the default");
 assert.match(flat, /verify-bundle/i, "names the verify-bundle check");
 assert.match(flat, /unaltered/i, "claims the signed findings are present unaltered");
 assert.match(flat, /no private key/i, "states CW holds no private key");
@@ -50,5 +60,6 @@ assert.match(section, /\[Trust Model\]\(plugins\/cool-workflow\/docs\/reference\
 // And the linked part exists.
 const reference = fs.readFileSync(path.join(repoRoot, "plugins", "cool-workflow", "docs", "reference.md"), "utf8");
 assert.match(reference, /^## Trust model$/m, "the reference has the linked Trust model part");
+assert.match(reference, /^### Turn signing on$/m, "the reference has the linked how-to");
 
 process.stdout.write("readme-trust-claim-smoke: ok\n");

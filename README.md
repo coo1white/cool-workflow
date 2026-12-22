@@ -11,7 +11,7 @@
 ```text
 cw -q "How does auth work?"               →  report.md: the answer, each claim cited as file.ts:42
 cw check -- npm test                      →  ✓ passed: npm test (exit 0 at 1a2b3c4) — receipt rc-…
-cw report verify-bundle <run>.cwrun.json  →  ✓ bundle verifies — offline, with only the public key
+cw report verify-bundle <run>.cwrun.json  →  ✓ bundle verifies — offline, with only that file
 ```
 
 Cool Workflow (`cw`) keeps the books for AI work. Your agent does the work.
@@ -40,7 +40,8 @@ brew tap coo1white/cool-workflow https://github.com/coo1white/cool-workflow
 brew install coo1white/cool-workflow/cool-workflow
 ```
 
-Upgrade later with `brew update && brew upgrade cool-workflow`.
+Upgrade later with `brew update && brew upgrade cool-workflow`. npm has
+each release first; Homebrew can be a few patches behind.
 </details>
 
 ## Is CW for you?
@@ -54,9 +55,9 @@ reviewer, or by someone who only has the file.
 - **a model or a chat window.** CW does not run models and is not a chat
   UI. It drives the agent you already have.
 - **native Windows.** Use WSL.
-- **proof the agent was right.** A verified report shows the signed
-  findings reached you unaltered. It does not prove they are true, or that
-  none were left out. See [Can You Trust the Report?](#can-you-trust-the-report)
+- **proof the agent was right.** A green check shows the record holds
+  together. It does not prove the findings are true, or that none were
+  left out. See [Can You Trust the Report?](#can-you-trust-the-report)
 
 ## Try it in seconds
 
@@ -68,18 +69,18 @@ cw -q "How does auth work end-to-end here?"
 
 CW uses the first agent on your `PATH`, or the one you name with a flag
 from the table below (for one, `-claude`). The report opens in your browser
-at the end; `cw report --open` opens it again. A real run's report, rebuilt
-on every push: **[coo1white.github.io/cool-workflow](https://coo1white.github.io/cool-workflow/)**.
+at the end; `cw report --open` opens it again. A sample, made on
+every push with a stub agent: **[coo1white.github.io/cool-workflow](https://coo1white.github.io/cool-workflow/)**.
 
-**3 · Keep proof your tests passed.** An agent that says "all tests pass"
+**Keep proof your tests passed.** An agent that says "all tests pass"
 has only said it. `cw check -- npm test` runs the command (never a model)
 and keeps a receipt: the commit, the exit code, a digest of the output. A
 result that cites `receipt:rc-…` is checked again before it counts.
-In Claude Code, with CW installed as a plugin and `cw` on your `PATH`, the
-agent's test runs (`npm test`, `pytest`, `go test`, …) get receipts by
-themselves; set `CW_AUTO_RECEIPT=off` to stop that.
+In Claude Code, CW's plugin makes receipts for the agent's test runs: type
+`/plugin marketplace add coo1white/cool-workflow`, then
+`/plugin install cool-workflow@cool-workflow` ([details, off switch](plugins/cool-workflow/docs/reference.md#test-runs-in-claude-code)).
 
-**4 · Hand the run to someone else.** `cw report bundle <run-id>` seals it
+**Hand the run to someone else.** `cw report bundle <run-id>` seals it
 into one file; `cw report verify-bundle <run-id>.cwrun.json` checks it
 offline, on any machine.
 
@@ -89,7 +90,7 @@ offline, on any machine.
 |---|---|---|---|
 | Claude Code | `-claude` | ✅ works | [install](https://code.claude.com/docs/en/setup) |
 | Codex CLI | `-codex` | ✅ works | [install](https://github.com/openai/codex) |
-| Muse Code | `-muse` | ✅ works | — |
+| Muse Code | `-muse` | ✅ works | [install](https://dev.meta.ai/docs/muse-code) |
 | OpenCode | `-opencode` | ✅ works | [install](https://opencode.ai/) |
 | Gemini | `-gemini` | ✅ through opencode | [install OpenCode](https://opencode.ai/) |
 | DeepSeek | `-deepseek` | ✅ through opencode | [install OpenCode](https://opencode.ai/) |
@@ -108,17 +109,16 @@ never asks for your keys.
 
 ## Can You Trust the Report?
 
-CW does not run the model — it keeps the books. Your agent signs its findings (**ed25519**), and `cw report verify-bundle` checks — offline, with only the public key — that every signed finding is in the report unaltered. CW holds no private key: the agent signs, CW only verifies. This proves the signed findings reached you unaltered — not that nothing else was added, and not that none were left out. See the **[Trust Model](plugins/cool-workflow/docs/reference.md#trust-model)**.
+CW does not run the model — it keeps the books. By default nothing is signed (`trust: unsigned`): `cw report verify-bundle` checks file digests and a hash chain, which anyone can redo after an edit. [Turn signing on](plugins/cool-workflow/docs/reference.md#turn-signing-on), and your agent's signing wrapper signs its findings (**ed25519**): each signed finding is proven unaltered — not that nothing else was added, and not that none were left out. CW holds no private key. See the **[Trust Model](plugins/cool-workflow/docs/reference.md#trust-model)**.
 
-**Small enough to read.** The CLI is about 4,950 lines of TypeScript with
-zero runtime dependencies, so you can read all of what keeps your books. A
-CI gate holds it at 5,000 lines or fewer.
+**Small enough to read.** The CLI has zero runtime dependencies and at most
+5,000 lines of TypeScript (a CI gate holds it), so you can read all of it.
 
 ## When something goes wrong
 
 | Problem | Fix |
 |---|---|
-| No agent found, or `status: blocked` | Pass `-claude` (or another agent flag), or set `CW_AGENT_COMMAND=builtin:claude` |
+| No agent found, or `Status: blocked` | Install one, then pass its flag, or set `CW_AGENT_COMMAND=builtin:claude` |
 | Where is my report? | `<repo>/.cw/runs/<id>/report.md`, or `cw report --open` |
 | Run stopped before the end | Fix the cause, then `cw --resume --run <id>` |
 | `... is not a git project` | Run it inside the project, or pass `--repo <path>` |

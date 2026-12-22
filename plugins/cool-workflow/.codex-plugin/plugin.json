@@ -20,7 +20,7 @@
   "interface": {
     "displayName": "Cool Workflow",
     "shortDescription": "Receipts for AI work you can check.",
-    "longDescription": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, accepts only results whose evidence resolves to real lines, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds a key, and never uploads code.",
+    "longDescription": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, refuses a verdict that cites no evidence or a file or line that does not exist, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds a key, and never uploads code.",
     "developerName": "COOLWHITE LLC",
     "category": "Productivity",
     "capabilities": [
@@ -30,9 +30,9 @@
     ],
     "brandColor": "#2563EB",
     "defaultPrompt": [
-      "Use Cool Workflow to plan this as phases and agents.",
+      "Use CW to answer a question about this repository, with evidence I can check.",
       "Run the architecture review workflow with CW.",
-      "Create a reusable CW workflow for this task."
+      "Run the tests with cw check and keep a receipt."
     ]
   }
 }
