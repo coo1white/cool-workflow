@@ -9,6 +9,7 @@ import { updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
 import { isVerdictTaskId, receiptIdsIn } from "../core/trust/evidence-grounding.js";
 import { reportToHtml } from "../core/format/report-html.js";
+import { readInside, replaceFile } from "./fs-atomic.js";
 import { verifyTelemetryLedger } from "./telemetry-ledger-io.js";
 /** Control characters (not tab) become spaces, so a value from state.json
  *  cannot start a new line in report.md. */
@@ -76,10 +77,11 @@ function receiptNote(run, ref) {
  *  and evidence, or null when there is none. */
 export function reportAnswer(run) {
     const verdict = run.tasks.find((task) => isVerdictTaskId(task.id) && task.status === "completed");
-    if (!verdict || !verdict.resultPath || !fs.existsSync(verdict.resultPath))
+    const text = verdict?.resultPath && readInside(verdict.resultPath, run.paths.runDir);
+    if (!verdict || !text)
         return null;
     try {
-        const { summary, evidence } = normalizeResultEnvelope(fs.readFileSync(verdict.resultPath, "utf8"));
+        const { summary, evidence } = normalizeResultEnvelope(text);
         return summary.trim() ? { taskId: verdict.id, summary: summary.trim(), evidence } : null;
     }
     catch {
@@ -102,11 +104,8 @@ function renderResults(run) {
         return ["No completed results yet."];
     const lines = [];
     for (const task of completed) {
-        lines.push(`### ${task.id}`, "", `Result: ${task.resultPath}`, "");
-        if (task.resultPath && fs.existsSync(task.resultPath))
-            lines.push(fs.readFileSync(task.resultPath, "utf8").trim(), "");
-        else
-            lines.push("_Result file is not present on this host; state metadata remains inspectable._", "");
+        const text = task.resultPath ? readInside(task.resultPath, run.paths.runDir) : undefined;
+        lines.push(`### ${task.id}`, "", `Result: ${task.resultPath}`, "", text?.trim() ?? "_Result file is not present on this host; state metadata remains inspectable._", "");
     }
     return lines;
 }
@@ -136,7 +135,7 @@ export function renderReport(run) {
         `- Verdict: ${runVerdict(run)}`,
         "",
         ...renderAnswer(run),
-        ...(fs.existsSync(path.join(run.paths.runDir, "receipts")) ? ["## Check Receipts", "", ...loadReceiptIo().pinnedReceiptLines(run.paths.runDir), ""] : []),
+        ...(fs.lstatSync(path.join(run.paths.runDir, "receipts"), { throwIfNoEntry: false })?.isDirectory() ? ["## Check Receipts", "", ...loadReceiptIo().pinnedReceiptLines(run.paths.runDir), ""] : []),
         "## Phase Status",
         "",
         "| Phase | Status | Completed | Total |",
@@ -168,7 +167,7 @@ export function renderReport(run) {
 /** Writes report.md and report.html. Returns the report.md path. */
 export function writeReport(run) {
     const markdown = renderReport(run);
-    fs.writeFileSync(run.paths.report, markdown, "utf8");
-    fs.writeFileSync(path.join(path.dirname(run.paths.report), "report.html"), reportToHtml(markdown, run.workflow.title), "utf8");
+    replaceFile(run.paths.report, markdown);
+    replaceFile(path.join(path.dirname(run.paths.report), "report.html"), reportToHtml(markdown, run.workflow.title));
     return run.paths.report;
 }

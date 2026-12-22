@@ -3,7 +3,7 @@
 // corrupt: reads report it and append throws, never re-starting the chain.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { withFileLock, writeJson } from "./fs-atomic.js";
+import { readInside, withFileLock, writeJson } from "./fs-atomic.js";
 import { computeRecordHash, genesisPrevHash, recordId, reportedUsageDigest, TelemetryLedgerCorruptError, TELEMETRY_LEDGER_SCHEMA_VERSION, corruptTelemetryLedgerVerification, verifyTelemetryLedgerRecords, } from "../core/trust/telemetry-ledger.js";
 export { TelemetryLedgerCorruptError, TELEMETRY_LEDGER_SCHEMA_VERSION, computeRecordHash, reportedUsageDigest };
 export function telemetryLedgerPath(run) {
@@ -16,7 +16,7 @@ function readTelemetryLedgerState(run) {
         return { status: "absent", ledger: { schemaVersion: 1, runId: run.id, records: [] } };
     let parsed;
     try {
-        parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+        parsed = JSON.parse(readInside(file, run.paths.runDir) ?? "");
     }
     catch {
         return { status: "corrupt", file };

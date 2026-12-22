@@ -4,7 +4,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { withFileLock, writeJson } from "./fs-atomic.js";
+import { readInside, withFileLock, writeJson } from "./fs-atomic.js";
 import { WorkflowRun } from "../core/state/types.js";
 import {
   computeRecordHash,
@@ -38,7 +38,7 @@ function readTelemetryLedgerState(run: WorkflowRun): TelemetryLedgerLoad {
   if (!fs.existsSync(file)) return { status: "absent", ledger: { schemaVersion: 1, runId: run.id, records: [] } };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    parsed = JSON.parse(readInside(file, run.paths.runDir) ?? "");
   } catch {
     return { status: "corrupt", file };
   }
