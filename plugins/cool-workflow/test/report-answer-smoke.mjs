@@ -75,7 +75,7 @@ try {
     const answerMatches = report.match(/## Answer\n/g) || [];
     assert.equal(answerMatches.length, 1, "## Answer appears exactly once");
 
-    const verdictIdx = report.indexOf("- Verdict: ");
+    const verdictIdx = report.indexOf("- Status: ");
     const answerIdx = report.indexOf("## Answer");
     const phaseIdx = report.indexOf("## Phase Status");
     assert.ok(verdictIdx !== -1 && answerIdx !== -1 && phaseIdx !== -1, "all three anchors are present");

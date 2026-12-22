@@ -310,7 +310,8 @@ saved files each time. Making it never runs a command and never asks git.
 `report.md` has these parts, in order:
 
 - **Header**: run id, workflow, times, repository, question, loop stage,
-  and `Verdict:`, which counts workers only. `PASS`: every one is accepted.
+  and `Status:`, which counts workers only. `DONE`: every one is accepted,
+  which does not say that the code is good.
   `FAILED`: one is parked. `RUNNING`: some are done or under way, also when
   the run stopped there. `QUEUED`: none has started. Whether the run
   committed is in "## State Commits".

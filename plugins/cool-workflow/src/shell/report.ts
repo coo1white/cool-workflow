@@ -20,7 +20,7 @@ export function runVerdict(run: WorkflowRun): string {
   const tasks = run.tasks;
   if (tasks.some((t) => t.status === "running")) return "RUNNING";
   if (tasks.some((t) => t.status === "failed")) return "FAILED";
-  if (tasks.length > 0 && tasks.every((t) => t.status === "completed")) return "PASS";
+  if (tasks.length > 0 && tasks.every((t) => t.status === "completed")) return "DONE";
   return tasks.some((t) => t.status === "completed") ? "RUNNING" : "QUEUED";
 }
 
@@ -141,7 +141,7 @@ export function renderReport(run: WorkflowRun): string {
     `- Question: ${oneLine(String(run.inputs.question || ""))}`,
     ...(invariants ? [`- Invariants: ${oneLine(invariants)}`] : []),
     `- Loop Stage: ${run.loopStage}`,
-    `- Verdict: ${runVerdict(run)}`,
+    `- Status: ${runVerdict(run)}`,
     "",
     ...renderAnswer(run),
     ...(receipts ? ["## Check Receipts", "", ...(receipts.isDirectory() ? loadReceiptIo().pinnedReceiptLines(run.paths.runDir).map(oneLine) : ["- NOT verified: receipts/ is not a plain folder of this run, so CW did not read it"]), ""] : []),
