@@ -20,11 +20,11 @@ export function reportBundleCli(runId, args) {
     // re-verifies offline. Default falls back to the same env the verify
     // gate reads, so a single configured key both attests at record-time
     // and travels with the export.
-    const trustKeyArg = optionalArg(args["with-trust-key"] || args.withTrustKey || args.trustKey || args.pubkey) || process.env.CW_AGENT_ATTEST_PUBKEY;
+    const trustKeyArg = args["with-trust-key"] ?? args.withTrustKey ?? args.trustKey ?? args.pubkey ?? (process.env.CW_AGENT_ATTEST_PUBKEY?.trim() || undefined);
     const exported = exportRun(run, outputPath, { trustPublicKey: trustKeyArg });
     const extractReportTo = optionalArg(args["extract-report"] || args.extractReport || args.extractReportTo);
     const verification = verifyReportBundle(exported.path, {
-        pubkey: optionalArg(args.pubkey || args.pubKey || args.publicKey),
+        pubkey: args.pubkey ?? args.pubKey ?? args.publicKey,
         extractReportTo: extractReportTo ? path.resolve(base, extractReportTo) : undefined,
         strictSignatures: Boolean(args["strict-signatures"] || args.strictSignatures || args.strictSigs),
         requireSignatures: Boolean(args["require-signatures"] || args.requireSignatures || args.requireSigs),
@@ -46,7 +46,8 @@ export function reportVerifyBundleCli(args) {
         throw new Error("report verify-bundle requires a bundle path (positional, --archive, --path, --file, or --bundle)");
     const extractReportTo = optionalArg(args["extract-report"] || args.extractReport || args.extractReportTo);
     return verifyReportBundle(path.resolve(base, archive), {
-        pubkey: optionalArg(args.pubkey || args.pubKey || args.publicKey),
+        cwd: base,
+        pubkey: args.pubkey ?? args.pubKey ?? args.publicKey,
         extractReportTo: extractReportTo ? path.resolve(base, extractReportTo) : undefined,
         strictSignatures: Boolean(args["strict-signatures"] || args.strictSignatures || args.strictSigs),
         requireSignatures: Boolean(args["require-signatures"] || args.requireSignatures || args.requireSigs),
@@ -77,7 +78,7 @@ export function formatReportVerifyBundle(r) {
         lines.push("  Failed checks");
         for (const c of r.failedChecks) {
             // A short slug code goes in "[code]"; a whole error message (the
-            // restore catch-all) gets its own indented line.
+            // catch-all) gets its own indented line.
             const isSlug = c.code !== undefined && c.code.length <= 40 && !c.code.includes(" ");
             lines.push(`    - ${c.name}${isSlug ? ` [${c.code}]` : ""}`);
             if (c.code !== undefined && !isSlug)

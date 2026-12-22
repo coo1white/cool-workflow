@@ -48,8 +48,7 @@ caseMain(() => {
   assert.deepEqual(JSON.parse(standalone.stdout), v);
 
   // --- --extract-report writes report.md bytes to the given path ---
-  const extractDir = freshDir("extract");
-  const extractPath = path.join(extractDir, "extracted-report.md");
+  const extractPath = path.join(repo, "extracted-report.md");
   const withExtract = run(
     ["report", "verify-bundle", bundleResult.archivePath, "--extract-report", extractPath, "--json"],
     { cwd: repo }
@@ -59,6 +58,13 @@ caseMain(() => {
   assert.equal(withExtractResult.reportExtractedTo, extractPath);
   assert.ok(fs.existsSync(extractPath));
   assert.match(fs.readFileSync(extractPath, "utf8"), /^# Architecture Review\n/);
+
+  // --- a path outside the current folder is refused, as docs/reference.md says ---
+  const outside = path.join(freshDir("extract"), "extracted-report.md");
+  const refused = run(["report", "verify-bundle", bundleResult.archivePath, "--extract-report", outside, "--json"], { cwd: repo });
+  assert.equal(refused.status, 1);
+  assert.deepEqual(JSON.parse(refused.stdout).failedChecks, [{ name: "extract-report", code: "path-outside-working-directory" }]);
+  assert.equal(fs.existsSync(outside), false);
 
   // --- --require-signatures refuses this unsigned bundle ---
   const requireSig = run(["report", "verify-bundle", bundleResult.archivePath, "--require-signatures", "--json"], {

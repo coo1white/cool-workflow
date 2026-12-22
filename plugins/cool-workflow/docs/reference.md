@@ -493,13 +493,21 @@ cw report verify-bundle <bundle> [--pubkey PEM] [--strict-signatures] [--require
   would not verify, so a bad bundle is never handed on. `--repo` names the
   folder the run is in; the files are still written from the current folder.
   `--with-trust-key` embeds an ed25519 PUBLIC key (default:
-  `CW_AGENT_ATTEST_PUBKEY`). CW never exports a private key.
+  `CW_AGENT_ATTEST_PUBKEY`). CW never exports a private key: given one, or a
+  key it cannot read, it stops with exit 1 and writes no bundle.
+  `PEM`, here and for `--pubkey`, is the path of a key file. Key text works
+  too, but only with `=` (`--pubkey="$(cat key.pub)"`), as it starts with `-`.
   `CW_MAX_RUN_ARCHIVE_BYTES`, `CW_MAX_RUN_ARCHIVE_FILES` and
   `CW_MAX_RUN_ARCHIVE_CONTENT_BYTES` cap its size.
 - `cw report verify-bundle` exits 1 whenever `ok` is false, so
-  `cw report verify-bundle <file> && ship` cannot pass on a forgery. It
+  `cw report verify-bundle <file> && ship` cannot pass on a forgery. A
+  malformed bundle gives the same JSON, with the error text as the code of
+  a `bundle` entry in `failedChecks` when no other check names it. The command
   writes nothing but the `--extract-report` file, which must be under the
-  current folder.
+  current folder (or `--cwd`), links followed; any other place fails
+  (`path-outside-working-directory`). It is never the bundle itself
+  (`path-is-the-bundle`), and it is written only when every check passed
+  (`bundle-not-verified`).
 
 What `verify-bundle` checks:
 
@@ -510,7 +518,11 @@ What `verify-bundle` checks:
 3. **Signatures.** Each signed telemetry record is checked again with
    ed25519. Key order: `--pubkey`, then the bundle's embedded key, then
    `CW_AGENT_ATTEST_PUBKEY`. A `--pubkey` that differs from the embedded
-   key fails (`trust-key-mismatch`).
+   key fails (`trust-key-mismatch`). A key that is named but is no key (a
+   missing file, a blank value, broken PEM) fails (`trust-key-unreadable`).
+   The embedded key is read as PEM text only; a path there is never opened.
+   A private key, given or embedded, fails too (`trust-key-private`): who
+   holds such a bundle can sign anything, so its signatures prove nothing.
 4. **Report, result and signature agree.** For each record whose signature
    covers a result digest, the result file must hash to that digest, and
    `report.md` must hold the result under its own `### <taskId>` part.
