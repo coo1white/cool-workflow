@@ -113,12 +113,12 @@ function git(args) {
   return result.status === 0 ? result.stdout : "";
 }
 
+// The remote's owner/repo as a plain https URL, or "" when it is not on
+// GitHub (a mirror, a proxy, a local folder): the README's links go to GitHub.
+// A user name or a token in the remote is never part of the answer.
 function normalizeGitRemote(remote) {
-  if (!remote) return "";
-  if (remote.endsWith(".git")) remote = remote.slice(0, -4);
-  const sshMatch = remote.match(/^git@github\.com:(.+)$/);
-  if (sshMatch) return `https://github.com/${sshMatch[1]}`;
-  return remote;
+  const m = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]*@)?(?:www\.)?github\.com(?::\d+)?\/|(?:[^@/]*@)?github\.com:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(remote);
+  return m ? `https://github.com/${m[1]}/${m[2]}` : "";
 }
 
 main();

@@ -164,18 +164,9 @@ rule and its reason. When a new lesson is learned, add it here.
 - **Mixed changes in one PR.** Keep distinct changes on distinct branches
   and PRs. Why: mixing a docs change, a code feature, and a lessons update
   muddies the story.
-- **Running `npm run sync:readme` in a cloud sandbox.** Never do it: it
-  would bake the sandbox's `127.0.0.1` proxy host into the committed
-  README. Leave README sync to CI.
 
 ## Traps that are not faults
 
-- **`readme-sync-smoke` red only in a cloud sandbox.** Outbound git may be
-  rewritten through a `127.0.0.1` proxy there; that host gets into the
-  *expected* README URL, so `readme:check` / `readme-sync-smoke` (and the
-  dogfood release-cut verdict that follows from it) fail ONLY in the
-  sandbox and are green in CI. A run whose lone failure is
-  `readme-sync-smoke` is this, not a regression.
 - **"stale info" on `--force-with-lease` after a merge.** The remote branch
   was auto-deleted when its PR merged. `git remote prune origin`, then a
   normal push; when a branch's PR has already merged, restart it from the

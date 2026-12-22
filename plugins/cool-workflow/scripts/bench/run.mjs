@@ -40,7 +40,8 @@ for (let i = 0; i < argv.length; i++) {
       AGENT = argv[++i];
       break;
     case "--runs":
-      RUNS = Number(argv[++i]);
+      RUNS = nonNegativeSafeInt(argv[++i], "--runs");
+      if (RUNS === 0) fail("--runs requires at least one run");
       break;
     case "--conc":
       CONC = Number(argv[++i]);
@@ -92,7 +93,7 @@ function median(values) {
 // stdout capture (the --json result; progress goes to stderr), never throws.
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, { encoding: "utf8", ...opts });
-  return { status: res.status, out: res.stdout || "", error: res.error };
+  return { status: res.status, out: res.stdout || "", err: res.stderr || "" };
 }
 
 // A parse failure falls back to a default.
@@ -141,6 +142,11 @@ async function main() {
     const comp = jsonField(drive.out, "completedWorkers", "?");
     runMetrics.push({ index: i, planMs, driveMs, totalMs: elapsed, status, completedWorkers: comp });
     log(`    ${i}: plan=${planMs}ms drive=${driveMs}ms total=${elapsed}ms status=${status} completed=${comp}`);
+    // The time of a run that did not finish is no measurement: no CSV, no report.
+    if (status !== "complete") {
+      fs.rmSync(BENCH_WORK, { recursive: true, force: true });
+      fail(`run ${i} did not complete (status ${status}, cw exit ${drive.status})${drive.err ? `: ${drive.err.trim().split("\n").slice(-3).join(" ")}` : ""}`);
+    }
   }
 
   const meanMs = Math.floor(totalMs / RUNS);

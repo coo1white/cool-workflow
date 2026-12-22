@@ -34,6 +34,15 @@ try {
   assert.match(dirty.stderr, /changed:\s+cli\.js/, `failure must name the changed file, got: ${dirty.stderr}`);
 
   fs.writeFileSync(target, original);
+  // A file no source builds: tsc leaves it alone, so before and after agree.
+  const ghost = path.join(tmp, "dist", "shell", "old-command.js");
+  fs.writeFileSync(ghost, "export const old = 1;\n");
+  const extra = run();
+  assert.equal(extra.status, 1, `must FAIL on a dist file with no src file. exit=${extra.status}\n${extra.stdout}${extra.stderr}`);
+  assert.match(extra.stderr, /extra:\s+shell[\\/]old-command\.js/, `failure must name the extra file, got: ${extra.stderr}`);
+
+  fs.rmSync(ghost);
+  fs.writeFileSync(path.join(tmp, "dist", ".DS_Store"), ""); // macOS puts it there
   const clean = run();
   assert.equal(clean.status, 0, `must PASS once dist/ is restored. exit=${clean.status}\n${clean.stdout}${clean.stderr}`);
 } finally {
