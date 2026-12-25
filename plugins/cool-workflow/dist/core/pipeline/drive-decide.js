@@ -3,7 +3,7 @@
 export function makeStep(action, status, fields) {
     return { schemaVersion: 1, action, status, ...fields };
 }
-function tasksOf(run, phase) {
+export function tasksOf(run, phase) {
     const ids = new Set(phase.taskIds);
     return run.tasks.filter((task) => ids.has(task.id));
 }
@@ -69,41 +69,32 @@ export function reopenableParkedTaskIds(run) {
         .map((task) => task.id);
 }
 export const TERMINAL_COMMIT_REASON = "agent-delegation-drive";
-export function hasTerminalCommit(run) {
-    return run.commits.some((commit) => commit.reason.startsWith(TERMINAL_COMMIT_REASON));
+export function terminalCommit(run) {
+    return run.commits.find((commit) => commit.reason.startsWith(TERMINAL_COMMIT_REASON));
 }
 export const BLOCKED_PHASE_GATE = "no eligible worker (a parked/failed worker blocks the phase gate)";
 export const BLOCKED_NO_AGENT = "agent backend not configured (set CW_AGENT_COMMAND or pass --agent-command) — refusing rather than fabricating a completion";
 /** Nothing left to start: commit, complete, or blocked by a parked task. */
 export function terminalStep(run) {
     if (run.tasks.every((task) => task.status === "completed")) {
-        if (!hasTerminalCommit(run))
+        if (!terminalCommit(run))
             return { kind: "commit" };
         return { kind: "complete", step: makeStep("complete", "complete", { runId: run.id }) };
     }
     return { kind: "blocked", step: makeStep("blocked", "blocked", { runId: run.id, reason: BLOCKED_PHASE_GATE }) };
 }
-export const DEFAULT_SCHEDULING_POLICY = { maxAttempts: 3 };
-export const TIMEOUT_PARK_NEXT_STEP = "raise CW_AGENT_TIMEOUT_MS (or --agent-timeout-ms) or check the agent command";
-export function timeoutAttemptLimit(policy) {
-    const raw = Number(policy.maxTimeoutAttempts ?? 1);
-    return Math.max(1, Math.min(Number.isFinite(raw) ? Math.floor(raw) : 1, policy.maxAttempts));
-}
-/** A timeout parks at once (a second wait would cost the same again). */
-export function retryOrPark(priorAttempts, policy, reason, timedOutMs) {
+/** Tries a task gets before it parks. */
+export const MAX_ATTEMPTS = 3;
+const TIMEOUT_PARK_NEXT_STEP = "raise CW_AGENT_TIMEOUT_MS (or --agent-timeout-ms) or check the agent command";
+/** The failed try counted; with a parkedReason the task gets no other one.
+ *  A timeout parks at once (a second wait would cost the same again). */
+export function retryOrPark(priorAttempts, reason, timedOutMs) {
     const attempts = priorAttempts + 1;
-    if (timedOutMs && timedOutMs > 0) {
-        const limit = timeoutAttemptLimit(policy);
-        if (attempts >= limit) {
-            const tries = attempts > limit ? String(attempts) : `${attempts}/${limit}`;
-            return { status: "parked", attempts, parkedReason: `${reason} (attempt ${tries}; limit ${shortDuration(timedOutMs)}) — not tried again: ${TIMEOUT_PARK_NEXT_STEP}` };
-        }
-        return { status: "retryable", attempts };
+    if (timedOutMs) {
+        const tries = attempts > 1 ? String(attempts) : "1/1";
+        return { attempts, parkedReason: `${reason} (attempt ${tries}; limit ${shortDuration(timedOutMs)}) — not tried again: ${TIMEOUT_PARK_NEXT_STEP}` };
     }
-    if (attempts >= policy.maxAttempts) {
-        return { status: "parked", attempts, parkedReason: `${reason} (attempt ${attempts}/${policy.maxAttempts})` };
-    }
-    return { status: "retryable", attempts };
+    return attempts < MAX_ATTEMPTS ? { attempts } : { attempts, parkedReason: `${reason} (attempt ${attempts}/${MAX_ATTEMPTS})` };
 }
 export function shortDuration(ms) {
     if (ms < 1000)
@@ -122,9 +113,8 @@ export function shortHopReason(reason) {
     const tail = (dash >= 0 ? reason.slice(dash + 3) : reason).trim();
     return tail.length > 120 ? `${tail.slice(0, 119)}…` : tail;
 }
-export function hopRetryLine(label, phase, reason, attempts, policy, timedOutMs) {
-    const max = timedOutMs ? timeoutAttemptLimit(policy) : policy.maxAttempts;
-    return `✗ ${label} (${phase}) — ${shortHopReason(reason)}; trying again (${attempts + 1}/${max})`;
+export function hopRetryLine(label, phase, reason, attempts) {
+    return `✗ ${label} (${phase}) — ${shortHopReason(reason)}; trying again (${attempts + 1}/${MAX_ATTEMPTS})`;
 }
 export const WAIT_NOTE = ", may take minutes…";
 /** ", may take minutes…" goes on a process's first spawn or round line only. */

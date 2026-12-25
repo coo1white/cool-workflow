@@ -1,17 +1,11 @@
 // shell/term.ts — terminal styling, TTY-gated so a piped run prints plain text.
 
-export type TermSeverity = "ok" | "warn" | "fail";
-
-function isTTY(stream: NodeJS.WriteStream = process.stderr): boolean {
-  return Boolean(stream.isTTY);
-}
-
-function colorEnabled(stream?: NodeJS.WriteStream, env: NodeJS.ProcessEnv = process.env): boolean {
+function colorEnabled(stream: NodeJS.WriteStream = process.stderr, env: NodeJS.ProcessEnv = process.env): boolean {
   if ((env.NO_COLOR ?? "") !== "" || (env.CW_NO_COLOR ?? "") !== "") return false;
   if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== "" && env.FORCE_COLOR !== "0") return true;
   // A terminal that says it cannot show escapes gets none.
   if (env.TERM === "dumb") return false;
-  return isTTY(stream);
+  return Boolean(stream.isTTY);
 }
 
 const ansi = {
@@ -48,15 +42,9 @@ export function red(text: string, stream?: NodeJS.WriteStream): string {
   return style(ansi.red, text, stream);
 }
 
-/** The styled ✓ / ! / ✗ for a check. */
-export function checkGlyph(status: TermSeverity, stream?: NodeJS.WriteStream): string {
-  const glyph: Record<TermSeverity, string> = { ok: "✓", warn: "!", fail: "✗" };
-  const color: Record<TermSeverity, (t: string, s?: NodeJS.WriteStream) => string> = {
-    ok: green,
-    warn: yellow,
-    fail: red,
-  };
-  return color[status](`${glyph[status]}`, stream);
+/** The styled ✓ / ✗ for a check. */
+export function checkGlyph(ok: boolean, stream?: NodeJS.WriteStream): string {
+  return ok ? green("✓", stream) : red("✗", stream);
 }
 
 /** A `Try: <cmd>` recovery hint (brew-style; the command stays plain to copy). */
@@ -67,15 +55,6 @@ export function tryHint(cmd: string, stream?: NodeJS.WriteStream): string {
 /** A `Next: <cmd>` hint line (the command stays plain so it is copy-pasteable). */
 export function nextHint(cmd: string, stream?: NodeJS.WriteStream): string {
   return `${dim("Next:", stream)} ${cmd}`;
-}
-
-/** Render a multi-line block with consistent 2-space indentation. */
-export function indent(text: string, spaces = 2): string {
-  const prefix = " ".repeat(spaces);
-  return text
-    .split("\n")
-    .map((line) => `${prefix}${line}`)
-    .join("\n");
 }
 
 /** A `==> Title` section header (brew-style). */
@@ -90,27 +69,4 @@ export function phaseProgressLine(name: string, done: number, total: number, str
   const glyph = complete ? green("✓", stream) : "»";
   const count = total > 0 ? ` (${done}/${total})` : "";
   return `${sectionHeader(name, stream)} ${glyph}${count}`;
-}
-
-// ---- width-aware truncation (zero-dep) ----
-
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
-
-/** Strip ANSI SGR codes (for measuring visible width). */
-export function stripAnsi(text: string): string {
-  return text.replace(ANSI_RE, "");
-}
-
-/** Visible width, ignoring ANSI; one column per code point. */
-export function visibleWidth(text: string): number {
-  return [...stripAnsi(text)].length;
-}
-
-/** Cut plain text to `maxWidth` columns, ending in `…`. Style after. */
-export function truncate(text: string, maxWidth: number): string {
-  if (maxWidth <= 0) return "";
-  const chars = [...stripAnsi(text)];
-  if (chars.length <= maxWidth) return text;
-  if (maxWidth === 1) return "…";
-  return `${chars.slice(0, maxWidth - 1).join("")}…`;
 }

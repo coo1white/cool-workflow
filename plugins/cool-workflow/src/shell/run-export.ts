@@ -36,6 +36,7 @@ export interface RunBundle {
   trust?: { publicKeyPem: string; algorithm: "ed25519" };
 }
 
+// By hand: readdirSync's own recursive walk goes into a linked folder.
 function walkFiles(root: string): string[] {
   if (!fs.existsSync(root)) return [];
   const found: string[] = [];

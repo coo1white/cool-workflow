@@ -52,7 +52,7 @@ const USAGE = { input_tokens: 10, output_tokens: 20 };
 // stableStringify: THE divergent behavior — a top-level undefined maps to
 // the literal string "null" (JSON.stringify(undefined) is JS `undefined`,
 // not a string; this wrapper coerces it). This is the exact edge that
-// differs from core/hash.ts's ledgerStableStringify.
+// differs from core/hash.ts's stableStringify.
 {
   assert.equal(stableStringify(undefined), "null", "a top-level undefined must stringify to the literal string \"null\"");
 }

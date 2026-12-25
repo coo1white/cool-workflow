@@ -729,9 +729,8 @@ their prefix (`CW_NEVER_FORWARD_ENV` in
 - `CW_CHECK_PRIVKEY`: the receipt signing key;
 - `CW_WORKBENCH_TOKEN`, `CW_BENCH_TRACE_FILE`.
 
-Secret-looking arguments (the value after `--api-key`, `--token`, ...;
-`sk-` and `ghp_` tokens; long opaque strings) are written as `<redacted>`
-wherever CW records the command it ran.
+CW keeps no record of the command line it ran, so a key given there lands
+in none of its files.
 
 CW is not an OS sandbox. The only limit CW enforces itself is that
 `result.md` is a plain file inside its worker folder. Reads,

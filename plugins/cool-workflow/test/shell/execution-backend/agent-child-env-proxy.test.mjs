@@ -3,7 +3,7 @@
 // proxy, TLS trust, and CLAUDE_* vars, so a vendor CLI behind a proxy can
 // reach its API. Found live (0.3.3): `claude -p` worked in the shell, but
 // every `cw -q ... -claude` worker got "403 Request not allowed", because the
-// proxy vars were dropped. Names only go into `forwarded`; a parent-only
+// proxy vars were dropped. A parent-only
 // CW secret (CW_NEVER_FORWARD_ENV) never reaches the child.
 
 import assert from "node:assert/strict";
@@ -12,6 +12,7 @@ import { buildAgentChildEnv } from "../../../dist/shell/execution-backend/agent.
 const base = {
   PATH: "/usr/bin",
   HOME: "/home/u",
+  USER: "u",
   HTTPS_PROXY: "http://proxy.invalid:3128",
   https_proxy: "http://proxy.invalid:3128",
   HTTP_PROXY: "http://proxy.invalid:3128",
@@ -31,23 +32,17 @@ const base = {
 };
 
 const passed = [
+  "PATH", "HOME", "USER",
   "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
   "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CONFIG_DIR",
 ];
 
 {
-  const { env, forwarded } = buildAgentChildEnv(base);
-  for (const name of passed) {
-    assert.equal(env[name], base[name], `${name} forwarded with its value`);
-    assert.ok(forwarded.includes(name), `${name} named in forwarded`);
-  }
-  // forwarded holds names only, never values.
-  for (const entry of forwarded) assert.ok(!entry.includes("proxy.invalid"), "no value in forwarded");
+  const env = buildAgentChildEnv(base);
+  for (const name of passed) assert.equal(env[name], base[name], `${name} forwarded with its value`);
   assert.equal(env.SECRET_THING, undefined, "unrelated var not forwarded");
-  assert.ok(!forwarded.includes("SECRET_THING"));
   for (const name of ["CW_RELEASE_VERDICT_PRIVKEY", "CW_WORKBENCH_TOKEN", "CW_CHECK_PRIVKEY"]) {
     assert.equal(env[name], undefined, `${name} never forwarded`);
-    assert.ok(!forwarded.includes(name));
   }
 }
 

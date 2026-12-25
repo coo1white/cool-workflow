@@ -26,5 +26,4 @@ export interface CommandRow {
   /** Shown in `cw help <verb>` in place of `path`. */
   helpPath?: string[];
   flags?: Array<{ name: string; summary: string }>;
-  hidden?: boolean;
 }

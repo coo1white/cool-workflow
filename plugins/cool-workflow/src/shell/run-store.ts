@@ -69,8 +69,8 @@ export function loadRun(runId: string, cwd: string): WorkflowRun {
   return run;
 }
 
-/** The newest run (by id, which starts with a time stamp) under `cwd`. */
-function sameFolder(a: string, b: string): boolean {
+/** True when both paths name one folder that is there, after symlinks. */
+export function sameFolder(a: string, b: string): boolean {
   try {
     return fs.realpathSync(a) === fs.realpathSync(b);
   } catch {
@@ -78,6 +78,7 @@ function sameFolder(a: string, b: string): boolean {
   }
 }
 
+/** The run under `cwd` whose state.json was saved last. */
 export function latestRunId(cwd: string): string | undefined {
   const dir = runsDir(cwd);
   if (!fs.existsSync(dir)) return undefined;

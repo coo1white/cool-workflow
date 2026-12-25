@@ -120,7 +120,5 @@ export function suggestCommand(input: string, names: Iterable<string> = KNOWN_CO
       best = candidate;
     }
   }
-  if (best === undefined) return undefined;
-  if (bestDistance > 3 || bestDistance > input.length / 2) return undefined;
-  return best;
+  return bestDistance > 3 || bestDistance > input.length / 2 ? undefined : best;
 }

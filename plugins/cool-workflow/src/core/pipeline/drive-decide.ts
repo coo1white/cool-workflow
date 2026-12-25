@@ -1,7 +1,7 @@
 // core/pipeline/drive-decide.ts — the drive's pure decisions: which tasks may
 // run, retry or park, what the final status is. shell/drive.ts does the I/O.
 
-import { RunPhase, RunTask, WorkflowRun } from "../state/types.js";
+import { RunPhase, RunTask, StateCommit, WorkflowRun } from "../state/types.js";
 
 export type DriveStepAction = "dispatch" | "fulfill" | "accept" | "commit" | "park" | "blocked" | "complete";
 export type DriveStepStatus = "ok" | "parked" | "blocked" | "failed" | "complete";
@@ -25,7 +25,7 @@ export function makeStep(action: DriveStepAction, status: DriveStepStatus, field
   return { schemaVersion: 1, action, status, ...fields };
 }
 
-function tasksOf(run: WorkflowRun, phase: RunPhase): RunTask[] {
+export function tasksOf(run: WorkflowRun, phase: RunPhase): RunTask[] {
   const ids = new Set(phase.taskIds);
   return run.tasks.filter((task) => ids.has(task.id));
 }
@@ -94,8 +94,8 @@ export function reopenableParkedTaskIds(run: WorkflowRun): string[] {
 
 export const TERMINAL_COMMIT_REASON = "agent-delegation-drive";
 
-export function hasTerminalCommit(run: WorkflowRun): boolean {
-  return run.commits.some((commit) => commit.reason.startsWith(TERMINAL_COMMIT_REASON));
+export function terminalCommit(run: WorkflowRun): StateCommit | undefined {
+  return run.commits.find((commit) => commit.reason.startsWith(TERMINAL_COMMIT_REASON));
 }
 
 export const BLOCKED_PHASE_GATE = "no eligible worker (a parked/failed worker blocks the phase gate)";
@@ -105,47 +105,26 @@ export const BLOCKED_NO_AGENT =
 /** Nothing left to start: commit, complete, or blocked by a parked task. */
 export function terminalStep(run: WorkflowRun): { kind: "commit" } | { kind: "complete" | "blocked"; step: DriveStep } {
   if (run.tasks.every((task) => task.status === "completed")) {
-    if (!hasTerminalCommit(run)) return { kind: "commit" };
+    if (!terminalCommit(run)) return { kind: "commit" };
     return { kind: "complete", step: makeStep("complete", "complete", { runId: run.id }) };
   }
   return { kind: "blocked", step: makeStep("blocked", "blocked", { runId: run.id, reason: BLOCKED_PHASE_GATE }) };
 }
 
-export interface SchedulingPolicy {
-  maxAttempts: number;
-  maxTimeoutAttempts?: number;
-}
+/** Tries a task gets before it parks. */
+export const MAX_ATTEMPTS = 3;
 
-export const DEFAULT_SCHEDULING_POLICY: SchedulingPolicy = { maxAttempts: 3 };
+const TIMEOUT_PARK_NEXT_STEP = "raise CW_AGENT_TIMEOUT_MS (or --agent-timeout-ms) or check the agent command";
 
-export const TIMEOUT_PARK_NEXT_STEP = "raise CW_AGENT_TIMEOUT_MS (or --agent-timeout-ms) or check the agent command";
-
-export function timeoutAttemptLimit(policy: SchedulingPolicy): number {
-  const raw = Number(policy.maxTimeoutAttempts ?? 1);
-  return Math.max(1, Math.min(Number.isFinite(raw) ? Math.floor(raw) : 1, policy.maxAttempts));
-}
-
-export interface RetryOrParkDecision {
-  status: "retryable" | "parked";
-  attempts: number;
-  parkedReason?: string;
-}
-
-/** A timeout parks at once (a second wait would cost the same again). */
-export function retryOrPark(priorAttempts: number, policy: SchedulingPolicy, reason: string, timedOutMs?: number): RetryOrParkDecision {
+/** The failed try counted; with a parkedReason the task gets no other one.
+ *  A timeout parks at once (a second wait would cost the same again). */
+export function retryOrPark(priorAttempts: number, reason: string, timedOutMs?: number): { attempts: number; parkedReason?: string } {
   const attempts = priorAttempts + 1;
-  if (timedOutMs && timedOutMs > 0) {
-    const limit = timeoutAttemptLimit(policy);
-    if (attempts >= limit) {
-      const tries = attempts > limit ? String(attempts) : `${attempts}/${limit}`;
-      return { status: "parked", attempts, parkedReason: `${reason} (attempt ${tries}; limit ${shortDuration(timedOutMs)}) — not tried again: ${TIMEOUT_PARK_NEXT_STEP}` };
-    }
-    return { status: "retryable", attempts };
+  if (timedOutMs) {
+    const tries = attempts > 1 ? String(attempts) : "1/1";
+    return { attempts, parkedReason: `${reason} (attempt ${tries}; limit ${shortDuration(timedOutMs)}) — not tried again: ${TIMEOUT_PARK_NEXT_STEP}` };
   }
-  if (attempts >= policy.maxAttempts) {
-    return { status: "parked", attempts, parkedReason: `${reason} (attempt ${attempts}/${policy.maxAttempts})` };
-  }
-  return { status: "retryable", attempts };
+  return attempts < MAX_ATTEMPTS ? { attempts } : { attempts, parkedReason: `${reason} (attempt ${attempts}/${MAX_ATTEMPTS})` };
 }
 
 export function shortDuration(ms: number): string {
@@ -164,9 +143,8 @@ export function shortHopReason(reason: string): string {
   return tail.length > 120 ? `${tail.slice(0, 119)}…` : tail;
 }
 
-export function hopRetryLine(label: string, phase: string, reason: string, attempts: number, policy: SchedulingPolicy, timedOutMs?: number): string {
-  const max = timedOutMs ? timeoutAttemptLimit(policy) : policy.maxAttempts;
-  return `✗ ${label} (${phase}) — ${shortHopReason(reason)}; trying again (${attempts + 1}/${max})`;
+export function hopRetryLine(label: string, phase: string, reason: string, attempts: number): string {
+  return `✗ ${label} (${phase}) — ${shortHopReason(reason)}; trying again (${attempts + 1}/${MAX_ATTEMPTS})`;
 }
 
 export const WAIT_NOTE = ", may take minutes…";

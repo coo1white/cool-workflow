@@ -39,7 +39,7 @@ export function ensureAndOpenReportHtml(mdPath) {
 export function reportOpenCli(runId, args) {
     return { path: ensureAndOpenReportHtml(reportWriteCli(runId, args).path) };
 }
-/** `cw report --show`: report.md's text, written fresh. */
-export function reportShowText(runId, args) {
-    return fs.readFileSync(reportWriteCli(runId, args).path, "utf8");
+/** `cw report --show`: report.md's text, as just written. */
+export function reportText(file) {
+    return fs.readFileSync(file, "utf8");
 }

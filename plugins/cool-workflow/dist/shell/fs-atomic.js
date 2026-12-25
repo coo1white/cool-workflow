@@ -40,13 +40,12 @@ export function safeFileName(value) {
     return String(value).replace(/[^a-zA-Z0-9_.:-]+/g, "_");
 }
 /** A run id names one folder under .cw/runs: one safe segment, never `.`/`..`. */
-export function assertSafeRunId(value, context = "run id") {
+export function assertSafeRunId(value) {
     if (typeof value !== "string" || value.length === 0)
-        throw new Error(`Invalid ${context}: expected a non-empty string`);
+        throw new Error("Invalid run id: expected a non-empty string");
     if (!/^[A-Za-z0-9._:-]+$/.test(value) || value === "." || value === "..") {
-        throw new Error(`Unsafe ${context}: ${JSON.stringify(value)} must be a single path segment ([A-Za-z0-9._:-], not '.' or '..')`);
+        throw new Error(`Unsafe run id: ${JSON.stringify(value)} must be a single path segment ([A-Za-z0-9._:-], not '.' or '..')`);
     }
-    return value;
 }
 function realResolve(p) {
     const abs = path.resolve(p);

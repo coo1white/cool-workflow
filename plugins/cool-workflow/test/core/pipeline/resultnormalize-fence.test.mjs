@@ -78,7 +78,7 @@ for (const space of [0, 2]) {
 
 // A fence whose JSON parses to a non-object (e.g. a bare array) does not
 // throw at the parse step — normalizeResultEnvelope still returns a valid
-// envelope shape (pickString/extractFindingsRaw handle it via
+// envelope shape (pickString and FINDING_ARRAY_KEYS handle it via
 // obj[key] on an array, which is safe).
 {
   const md = "```cw:result\n[1,2,3]\n```";

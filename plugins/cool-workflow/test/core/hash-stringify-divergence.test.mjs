@@ -9,20 +9,14 @@
 import assert from "node:assert/strict";
 import {
   stableStringify,
-  ledgerStableStringify,
   telemetryStableStringify,
 } from "../../dist/core/hash.js";
 
-// --- Shared behavior: all three sort object keys recursively -------------
+// --- Shared behavior: both sort object keys recursively -------------
 {
   const a = { b: 1, a: { z: 1, y: 2 } };
   const b = { a: { y: 2, z: 1 }, b: 1 };
   assert.equal(stableStringify(a), stableStringify(b), "stableStringify sorts keys recursively");
-  assert.equal(
-    ledgerStableStringify(a),
-    ledgerStableStringify(b),
-    "ledgerStableStringify sorts keys recursively"
-  );
   assert.equal(
     telemetryStableStringify(a),
     telemetryStableStringify(b),
@@ -30,26 +24,21 @@ import {
   );
 }
 
-// --- ledgerStableStringify: NO special-casing of top-level undefined -----
-// (src/core/hash.ts's ledgerStableStringify — a top-level undefined is not a real
+// --- stableStringify: NO special-casing of top-level undefined -----
+// (src/core/hash.ts's stableStringify — a top-level undefined is not a real
 // call site in practice, but must not silently behave like the telemetry
 // variant.)
 {
   assert.equal(
-    ledgerStableStringify(undefined),
-    stableStringify(undefined),
-    "ledgerStableStringify must behave exactly like the shared primitive at the top level"
-  );
-  assert.equal(
-    typeof ledgerStableStringify(undefined),
+    typeof stableStringify(undefined),
     "undefined",
-    "ledgerStableStringify(undefined) must be JS undefined, not the string \"null\""
+    "stableStringify(undefined) must be JS undefined, not the string \"null\""
   );
 }
 
 // --- telemetryStableStringify: top-level undefined -> the literal string
 // "null" (src/core/trust/telemetry-attestation.ts's stableStringify). This is the exact
-// point of divergence from ledgerStableStringify.
+// point of divergence from stableStringify.
 {
   assert.equal(
     telemetryStableStringify(undefined),
@@ -58,12 +47,12 @@ import {
   );
   assert.notEqual(
     telemetryStableStringify(undefined),
-    ledgerStableStringify(undefined),
+    stableStringify(undefined),
     "the two variants must genuinely diverge at top-level undefined"
   );
 }
 
-// --- telemetryStableStringify matches ledgerStableStringify/stableStringify
+// --- telemetryStableStringify matches stableStringify
 // on every NON-undefined-top-level input (the two are identical except at
 // that one edge). -----------------------------------------------------------
 {

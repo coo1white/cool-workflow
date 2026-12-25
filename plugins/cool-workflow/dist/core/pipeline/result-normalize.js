@@ -5,6 +5,8 @@
 //
 // Evidence: SPEC/pipeline-run.md "Result ingest — result-normalize module".
 import { evidenceFilePath, isGroundedEvidence } from "../trust/evidence-grounding.js";
+import { isRecord, messageOf } from "../util/cli-args.js";
+/** The first of these that holds a list with something in it gives the findings. */
 const FINDING_ARRAY_KEYS = [
     "findings",
     "candidate_risks",
@@ -43,12 +45,11 @@ export function normalizeResultEnvelope(markdown) {
             throw new Error("not a JSON object");
     }
     catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Invalid cw:result JSON: ${message}`);
+        throw new Error(`Invalid cw:result JSON: ${messageOf(error)}`);
     }
     const summary = pickString(parsed, ["summary", "short_answer", "shortAnswer", "verdict", "answer", "conclusion"]) || firstNonEmptyLine(markdown.replace(BLOCK_RE, ""));
     const rawFindings = FINDING_ARRAY_KEYS.map((key) => parsed[key]).find((v) => Array.isArray(v) && v.length > 0) ?? [];
-    const findings = rawFindings.map((item, index) => normalizeFinding(item, index));
+    const findings = rawFindings.map(normalizeFinding);
     // Text entries stay as written; any other entry gives the locators it holds. `["src/a.ts", 3]` is a file and its line.
     const entries = (Array.isArray(parsed.evidence) ? parsed.evidence : []).map((e) => (Array.isArray(e) && /^L?\d+(?:-L?\d+)?$/.test(String(e[1])) ? { file: e[0], line: e.slice(1) } : e));
     const canonicalEvidence = entries.flat(Infinity).flatMap((e) => (typeof e === "string" ? [e] : harvestGrounded([e])));
@@ -56,14 +57,13 @@ export function normalizeResultEnvelope(markdown) {
     return { summary, findings, evidence };
 }
 function normalizeFinding(item, index) {
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-        const obj = item;
-        const id = pickString(obj, ["id", "key", "name", "title"]) || `finding-${index + 1}`;
-        const classification = normalizeClassification(pickString(obj, ["classification", "class", "kind", "status"]));
-        const severity = normalizeSeverity(pickString(obj, ["severity", "priority", "level", "rank", "rating"]));
-        const explicit = harvestGrounded([Object.fromEntries(Object.entries(obj).filter(([k]) => FINDING_EVIDENCE_KEYS.includes(k) || LINE_KEY_RE.test(k)))], PER_FINDING_EVIDENCE_CAP);
-        const evidence = explicit.length ? explicit : harvestGrounded([obj], PER_FINDING_EVIDENCE_CAP);
-        return { id, classification: classification ?? "unknown", severity, evidence };
+    if (isRecord(item)) {
+        const id = pickString(item, ["id", "key", "name", "title"]) || `finding-${index + 1}`;
+        const classification = normalizeClassification(pickString(item, ["classification", "class", "kind", "status"]));
+        const severity = normalizeSeverity(pickString(item, ["severity", "priority", "level", "rank", "rating"]));
+        const explicit = harvestGrounded([Object.fromEntries(Object.entries(item).filter(([k]) => FINDING_EVIDENCE_KEYS.includes(k) || LINE_KEY_RE.test(k)))], PER_FINDING_EVIDENCE_CAP);
+        const evidence = explicit.length ? explicit : harvestGrounded([item], PER_FINDING_EVIDENCE_CAP);
+        return { id, classification, severity, evidence };
     }
     const text = String(item ?? "");
     return {
@@ -73,9 +73,7 @@ function normalizeFinding(item, index) {
         evidence: harvestGrounded([text], PER_FINDING_EVIDENCE_CAP),
     };
 }
-function normalizeClassification(value) {
-    if (!value)
-        return undefined;
+function normalizeClassification(value = "") {
     const v = value.trim().toLowerCase();
     if (CLASSIFICATIONS.has(v))
         return v;

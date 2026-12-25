@@ -42,7 +42,7 @@ assert.equal(fs.existsSync(`${target}.lock`), false, "the lock is released");
 
 assert.equal(isContainedPath(path.join(dir, "x", "y"), dir), true);
 assert.equal(isContainedPath(path.join(dir, "..", "y"), dir), false);
-assert.equal(assertSafeRunId("architecture-review-1"), "architecture-review-1");
+assert.doesNotThrow(() => assertSafeRunId("architecture-review-1"));
 for (const bad of ["..", ".", "a/b", "", "a\\b"]) assert.throws(() => assertSafeRunId(bad), `${JSON.stringify(bad)} is refused`);
 
 console.log("fs-atomic-lock: ok");

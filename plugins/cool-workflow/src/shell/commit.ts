@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { StateCommit, WorkflowRun } from "../core/state/types.js";
 import { commitGateErrors, formatCommitId, verdictTask } from "../core/pipeline/commit-gate.js";
 import { lineCitedPastEnd, LinePastEnd, PathOps, unresolvedFileEvidence } from "../core/trust/evidence-grounding.js";
+import type { ReceiptJudgement } from "../core/trust/receipt.js";
 import { writeJson } from "./fs-atomic.js";
 
 export function readGitHead(cwd: string): string | undefined {
@@ -19,12 +20,12 @@ export function readGitHead(cwd: string): string | undefined {
   }
 }
 
-const PATH_OPS: PathOps = { exists: fs.existsSync, isAbsolute: path.isAbsolute, resolve: (base, rel) => path.resolve(base, rel) };
+const PATH_OPS: PathOps = { exists: fs.existsSync, isAbsolute: path.isAbsolute, resolve: path.resolve };
 
 /** One base-dir set (run cwd, process cwd, run dir) for the verdict accept
  *  check and the commit gate, so the two cannot disagree on a locator. */
 function baseDirs(run: WorkflowRun): string[] {
-  return Array.from(new Set([run.cwd, process.cwd(), run.paths.runDir]));
+  return [...new Set([run.cwd, process.cwd(), run.paths.runDir])];
 }
 
 export function unresolvedRunFileEvidence(run: WorkflowRun, evidence: string[]): string[] {
@@ -35,29 +36,23 @@ export function runLineCitedPastEnd(run: WorkflowRun, evidence: string[]): LineP
   return lineCitedPastEnd(evidence, baseDirs(run), PATH_OPS, (p) => (fs.statSync(p).isFile() ? fs.readFileSync(p, "utf8") : undefined));
 }
 
-export class CommitGateError extends Error {
-  code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "CommitGateError";
-    this.code = code;
-  }
+/** The cited receipts CW refuses. Only a run that cites one loads receipt-io. */
+export function checkReceipts(run: WorkflowRun, ids: string[]): ReceiptJudgement[] {
+  const receiptIo = createRequire(import.meta.url)("./receipt-io.js") as typeof import("./receipt-io.js");
+  return receiptIo.checkCitedReceipts(run, ids);
 }
 
 /** Gate on the verdict task's accepted result, then write the snapshot and
- *  append the commit. Throws CommitGateError when the gate refuses. */
+ *  append the commit. Throws when the gate refuses. */
 export function commitRun(run: WorkflowRun, reason: string, now: string = new Date().toISOString()): StateCommit {
   const verdict = verdictTask(run);
   if (verdict) {
     const errors = commitGateErrors(verdict, verdict.result, {
       unresolvedFileEvidence: (evidence) => unresolvedRunFileEvidence(run, evidence),
       linePastEnd: (evidence) => runLineCitedPastEnd(run, evidence),
-      refusedReceipts: (ids) => {
-        const receiptIo = createRequire(import.meta.url)("./receipt-io.js") as typeof import("./receipt-io.js");
-        return receiptIo.checkCitedReceipts(run, ids);
-      },
+      refusedReceipts: (ids) => checkReceipts(run, ids),
     });
-    if (errors.length) throw new CommitGateError(errors[0].code, errors.map((e) => e.message).join("; "));
+    if (errors.length) throw new Error(errors.map((e) => e.message).join("; "));
   }
   const id = formatCommitId(run.commits.length + 1);
   const snapshotPath = path.join(run.paths.commitsDir, `${id}.json`);

@@ -51,7 +51,6 @@ function record(overrides) {
 {
   const rec = record({ usageSignature: "whatever" });
   const result = verifyTelemetrySignatures([rec], undefined);
-  assert.equal(result.keyProvided, false);
   assert.equal(result.checked, 1);
   assert.equal(result.reverified, 0);
   assert.equal(result.failed, 0);

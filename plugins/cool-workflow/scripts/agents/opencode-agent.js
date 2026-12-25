@@ -14,9 +14,9 @@
 // stderr: optional live trace when CW_AGENT_STREAM=1 and attached to a TTY.
 //
 // NOTE: --dangerously-skip-permissions is used because OpenCode lacks a native
-// --read-only or --allowed-tools flag. CW's sandbox layer enforces write safety
-// via execution-backend boundary controls. If OpenCode adds a cleaner read-only
-// flag, prefer that here.
+// --read-only or --allowed-tools flag. Nothing else stops a write: CW runs the
+// agent with no sandbox. If OpenCode adds a cleaner read-only flag, prefer that
+// here.
 
 import path from "node:path";
 import {

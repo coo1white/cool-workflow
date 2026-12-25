@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// trustcore-evidence-grounded-shapes — pins isGroundedEvidence /
-// hasGroundedEvidence's exact shape rules (SPEC/ledger-trust.md "Evidence
+// trustcore-evidence-grounded-shapes — pins isGroundedEvidence's
+// exact shape rules (SPEC/ledger-trust.md "Evidence
 // gates": "Grounded shapes: a URL, a path (has / or \\), a file-ext locator,
 // or a namespace:value token. Bare prose fails.").
 
 import assert from "node:assert/strict";
-import { isGroundedEvidence, hasGroundedEvidence } from "../../../dist/core/trust/evidence-grounding.js";
+import { isGroundedEvidence } from "../../../dist/core/trust/evidence-grounding.js";
 
 // URL shape: any scheme://... is grounded.
 {
@@ -70,20 +70,6 @@ import { isGroundedEvidence, hasGroundedEvidence } from "../../../dist/core/trus
 // token regex (though it may still match another shape).
 {
   assert.equal(isGroundedEvidence("label: some text"), false, "a colon-space (not colon-nonspace) must not match the namespace:value shape, and has no other grounded shape either");
-}
-
-// hasGroundedEvidence: true if AT LEAST ONE entry is grounded.
-{
-  assert.equal(hasGroundedEvidence(["just prose", "src/net.ts"]), true);
-  assert.equal(hasGroundedEvidence(["just prose", "more prose"]), false);
-  assert.equal(hasGroundedEvidence([]), false, "an empty array has no grounded entry");
-}
-
-// hasGroundedEvidence: non-array input is not grounded (fails closed, no throw).
-{
-  assert.equal(hasGroundedEvidence(undefined), false);
-  assert.equal(hasGroundedEvidence("src/net.ts"), false, "a bare string (not wrapped in an array) must not be treated as an evidence array");
-  assert.equal(hasGroundedEvidence(null), false);
 }
 
 process.stdout.write("trustcore-evidence-grounded-shapes: ok\n");

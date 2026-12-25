@@ -3,9 +3,9 @@
 // Pure but for crypto and resolveTrustPublicKey's lazy fs read.
 
 import * as crypto from "node:crypto";
+import { sha256, telemetryStableStringify } from "../hash.js";
 import { messageOf } from "../util/cli-args.js";
-
-export type TelemetryAttestationStatus = "attested" | "unattested" | "absent";
+import type { TelemetryAttestationRecord, TelemetryAttestationStatus, TelemetryLedgerCheck } from "./telemetry-ledger.js";
 
 export interface TelemetryAttestationContext {
   runId: string;
@@ -19,27 +19,19 @@ export interface TelemetryAttestationContext {
 export interface TelemetryVerification {
   status: TelemetryAttestationStatus;
   reason?: string;
-  algorithm?: "ed25519";
   /** The signature covered the result digest, not just the usage. */
   coversResult?: boolean;
 }
 
-/** core/hash.ts's telemetryStableStringify, under the name the spec gives. */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return (JSON.stringify(value) as string | undefined) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  const entries = Object.keys(value as Record<string, unknown>)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`);
-  return `{${entries.join(",")}}`;
-}
+/** Under the name the spec gives. */
+export { telemetryStableStringify as stableStringify };
 
 /** The exact bytes the executor signs and CW verifies. */
 export function canonicalTelemetryPayload(
   usage: Record<string, unknown> | undefined,
   ctx: TelemetryAttestationContext
 ): string {
-  return stableStringify({
+  return telemetryStableStringify({
     usage: usage ?? null,
     runId: ctx.runId,
     taskId: ctx.taskId,
@@ -73,29 +65,18 @@ export function verifyTelemetryAttestation(
   } catch (error) {
     return { status: "unattested", reason: `trust key unreadable: ${messageOf(error)}` };
   }
-  let signature: Buffer;
   try {
-    signature = Buffer.from(signatureB64, "base64");
+    const signature = Buffer.from(signatureB64, "base64");
     if (signature.length === 0) return { status: "unattested", reason: "signature is empty" };
-  } catch {
-    return { status: "unattested", reason: "signature is not valid base64" };
-  }
-  const matches = (c: TelemetryAttestationContext): boolean =>
-    crypto.verify(null, Buffer.from(canonicalTelemetryPayload(usage, c), "utf8"), publicKey, signature);
-  let ok = false;
-  let coversResult = false;
-  try {
-    ok = matches(ctx);
-    // First arm: the signature covered the result.
-    coversResult = ok && ctx.resultDigest !== undefined;
+    const matches = (c: TelemetryAttestationContext): boolean =>
+      crypto.verify(null, Buffer.from(canonicalTelemetryPayload(usage, c), "utf8"), publicKey, signature);
+    if (matches(ctx)) return { status: "attested", ...(ctx.resultDigest !== undefined ? { coversResult: true } : {}) };
     // Old signers signed 4 fields. An edited result fails both arms.
-    if (!ok && ctx.resultDigest !== undefined) ok = matches({ ...ctx, resultDigest: undefined });
+    if (ctx.resultDigest !== undefined && matches({ ...ctx, resultDigest: undefined })) return { status: "attested" };
+    return { status: "unattested", reason: "signature does not match reported usage (tampered, replayed, or wrong key)" };
   } catch (error) {
     return { status: "unattested", reason: `verification error: ${messageOf(error)}` };
   }
-  return ok
-    ? { status: "attested", algorithm: "ed25519", ...(coversResult ? { coversResult: true } : {}) }
-    : { status: "unattested", reason: "signature does not match reported usage (tampered, replayed, or wrong key)" };
 }
 
 /** A public key from an inline PEM or a `.pem` path; undefined when
@@ -127,89 +108,34 @@ export function signTelemetry(
 
 // Operator-side re-verification of every signature in a run.
 
-export interface TelemetrySignatureCheck {
-  name: string;
-  pass: boolean;
-  code?: string;
-}
-
 export interface TelemetrySignatureVerification {
-  keyProvided: boolean;
   checked: number;
   reverified: number;
   failed: number;
   /** Records whose signature re-verified AND covered the result digest;
    *  a usage-only signature never counts, whatever digest sits beside it. */
   resultBound: Array<{ taskId: string; resultDigest: string }>;
-  checks: TelemetrySignatureCheck[];
+  checks: TelemetryLedgerCheck[];
 }
 
-export interface ReverifiableRecord {
-  recordId: string;
-  runId: string;
-  taskId: string;
-  promptDigest: string;
-  reportedUsageDigest?: string;
-  usageSignature?: string;
-  resultDigest?: string;
-  attestation: string;
-  reportedUsage?: Record<string, unknown>;
-}
-
-function stableDigest(value: unknown): string {
-  return `sha256:${crypto.createHash("sha256").update(stableStringify(value), "utf8").digest("hex")}`;
-}
-
-export function verifyTelemetrySignatures(
-  records: ReverifiableRecord[],
-  trustPublicKeyPem: string | undefined
-): TelemetrySignatureVerification {
-  const checks: TelemetrySignatureCheck[] = [];
-  const resultBound: Array<{ taskId: string; resultDigest: string }> = [];
-  let checked = 0;
+/** One check per attested record. With no key each passes, marked unchecked. */
+export function verifyTelemetrySignatures(records: TelemetryAttestationRecord[], trustPublicKeyPem: string | undefined): TelemetrySignatureVerification {
+  const checks: TelemetryLedgerCheck[] = [];
+  const resultBound: TelemetrySignatureVerification["resultBound"] = [];
   let reverified = 0;
-  let failed = 0;
-  for (let i = 0; i < records.length; i++) {
-    const record = records[i];
+  for (const [i, record] of records.entries()) {
     if (record.attestation !== "attested") continue;
-    checked += 1;
-    if (!trustPublicKeyPem) {
-      checks.push({ name: `signature[${i}]`, pass: true, code: "signature-unchecked-no-key" });
-      continue;
+    let code: string | undefined;
+    if (!trustPublicKeyPem) code = "signature-unchecked-no-key";
+    else if (!record.reportedUsage) code = "telemetry-usage-unavailable";
+    else if (record.reportedUsageDigest !== sha256(telemetryStableStringify(record.reportedUsage))) code = "telemetry-usage-digest-mismatch";
+    else {
+      const { status, reason, coversResult } = verifyTelemetryAttestation(record.reportedUsage, record.usageSignature, trustPublicKeyPem, record);
+      if (status !== "attested") code = reason?.startsWith("trust key unreadable") ? "telemetry-pubkey-unreadable" : "telemetry-signature-mismatch";
+      else reverified += 1;
+      if (coversResult && record.resultDigest) resultBound.push({ taskId: record.taskId, resultDigest: record.resultDigest });
     }
-    if (!record.reportedUsage) {
-      failed += 1;
-      checks.push({ name: `signature[${i}]`, pass: false, code: "telemetry-usage-unavailable" });
-      continue;
-    }
-    if (record.reportedUsageDigest !== stableDigest(record.reportedUsage)) {
-      failed += 1;
-      checks.push({ name: `signature[${i}]`, pass: false, code: "telemetry-usage-digest-mismatch" });
-      continue;
-    }
-    const result = verifyTelemetryAttestation(record.reportedUsage, record.usageSignature, trustPublicKeyPem, {
-      runId: record.runId,
-      taskId: record.taskId,
-      promptDigest: record.promptDigest,
-      resultDigest: record.resultDigest,
-    });
-    if (result.status === "attested") {
-      reverified += 1;
-      checks.push({ name: `signature[${i}]`, pass: true });
-      if (result.coversResult && record.resultDigest) {
-        resultBound.push({ taskId: record.taskId, resultDigest: record.resultDigest });
-      }
-    } else {
-      failed += 1;
-      checks.push({
-        name: `signature[${i}]`,
-        pass: false,
-        code:
-          result.reason && result.reason.startsWith("trust key unreadable")
-            ? "telemetry-pubkey-unreadable"
-            : "telemetry-signature-mismatch",
-      });
-    }
+    checks.push({ name: `signature[${i}]`, pass: !code || !trustPublicKeyPem, code });
   }
-  return { keyProvided: Boolean(trustPublicKeyPem), checked, reverified, failed, resultBound, checks };
+  return { checked: checks.length, reverified, failed: checks.filter((check) => !check.pass).length, resultBound, checks };
 }

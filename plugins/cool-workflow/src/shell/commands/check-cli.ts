@@ -7,7 +7,7 @@ import { CheckReceipt, judgeReceipt, receiptIntact, receiptOutcome } from "../..
 import { messageOf } from "../../core/util/cli-args.js";
 import { repoFolder } from "../fs-atomic.js";
 import { checkPublicKey, judgeStoredReceipt, listReceipts, loadReceipt, readCodeState, ReceiptListEntry, runCheck, saveReceipt } from "../receipt-io.js";
-import { green, red, yellow } from "../term.js";
+import { checkGlyph, green, red, yellow } from "../term.js";
 
 export interface CheckRunResult {
   schemaVersion: 1;
@@ -85,7 +85,7 @@ export function formatCheckList(json: unknown): string {
   const entries = json as ReceiptListEntry[];
   if (!entries.length) return "No receipts yet. Next: cw check -- npm test";
   return entries
-    .map((e) => `${e.usable ? green("✓") : red("✗")} ${e.id}  ${(e.argv || ["?"]).join(" ")}  ${e.usable ? "usable" : e.reason}${e.startedAt ? `  ${e.startedAt}` : ""}`)
+    .map((e) => `${checkGlyph(e.usable)} ${e.id}  ${(e.argv || ["?"]).join(" ")}  ${e.usable ? "usable" : e.reason}${e.startedAt ? `  ${e.startedAt}` : ""}`)
     .join("\n");
 }
 
@@ -111,7 +111,7 @@ export function checkShowCli(id: string | undefined, options: Record<string, unk
 
 export function formatCheckShow(json: unknown): string {
   const r = json as CheckShowResult;
-  const lines = [`${r.usable ? green("✓") : red("✗")} ${r.reason}`];
+  const lines = [`${checkGlyph(r.usable)} ${r.reason}`];
   if (receiptIntact(r.receipt)) {
     lines.push(`  command: ${r.receipt.argv.join(" ")}`, `  folder:  ${path.basename(String(r.receipt.cwd))}`, `  ran:     ${r.receipt.startedAt} to ${r.receipt.endedAt}`, `  signed:  ${r.receipt.signature ? "yes (ed25519)" : "no"}`);
     if (r.receipt.stdout.tail) lines.push("  last output:", ...r.receipt.stdout.tail.split("\n").slice(-5).map((l) => `    ${l}`));

@@ -7,12 +7,12 @@ import * as path from "node:path";
 import * as readlinePromises from "node:readline/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { cwdArg, flagOn, wantsJson } from "../../core/util/cli-args.js";
-import { safeJsonStringify } from "../../core/format/safe-json.js";
+import { cwdArg, flagOn, pathFrom, wantsJson } from "../../core/util/cli-args.js";
+import type { DriveStep } from "../../core/pipeline/drive-decide.js";
 import { planRun, resolveInputs, WORKFLOW_DSL, WorkflowDefinition } from "../../core/pipeline/plan.js";
 import { WorkflowRun } from "../../core/state/types.js";
 import { drive, DriveResult } from "../drive.js";
-import { loadRun, newRunId, runPaths, runsDir, saveRun } from "../run-store.js";
+import { loadRun, newRunId, runPaths, runsDir, sameFolder, saveRun } from "../run-store.js";
 import { safeFileName } from "../fs-atomic.js";
 import { writeReport } from "../report.js";
 import { ensureAndOpenReportHtml } from "./report-view-cli.js";
@@ -31,14 +31,6 @@ export function loadWorkflow(): WorkflowDefinition {
 function isGitWorkTree(dir: string): boolean {
   try {
     return execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() === "true";
-  } catch {
-    return false;
-  }
-}
-
-function sameRealLocation(a: string, b: string): boolean {
-  try {
-    return fs.realpathSync(a) === fs.realpathSync(b);
   } catch {
     return false;
   }
@@ -89,7 +81,7 @@ export async function askRun(args: Record<string, unknown>): Promise<AskResult> 
   if (existingRunId) {
     const cwd = path.resolve(cwdArg(args), typeof args.repo === "string" ? args.repo : ".");
     run = loadRun(existingRunId, cwd);
-    if (run.cwd !== cwd && !sameRealLocation(run.cwd, cwd)) {
+    if (run.cwd !== cwd && !sameFolder(run.cwd, cwd)) {
       throw new Error(`Run ${existingRunId} was made for ${run.cwd}, not ${cwd}; refusing to resume it from here (fail closed). Pass --repo ${run.cwd}.`);
     }
   } else {
@@ -121,54 +113,38 @@ export async function askRun(args: Record<string, unknown>): Promise<AskResult> 
   return { appId: APP_ID, ...result, hint, ...(existingRunId ? { resumedFrom: existingRunId } : {}), ...(reportOpened ? { reportOpened } : {}) };
 }
 
-function stopStep(r: Record<string, unknown>): Record<string, unknown> | undefined {
-  if (r.status !== "parked" && r.status !== "blocked") return undefined;
-  const steps = Array.isArray(r.steps) ? (r.steps as Array<Record<string, unknown>>) : [];
-  return [...steps].reverse().find((step) => step && (step.status === "parked" || step.status === "blocked"));
+function stopStep(r: DriveResult): DriveStep | undefined {
+  if (r.status === "complete") return undefined;
+  return [...r.steps].reverse().find((step) => step.status === "parked" || step.status === "blocked");
 }
 
 /** The stopped worker's logs/agent-stderr.log: its text, and its path as
  *  shown (relative when under the cwd). Reads only. */
-function stopLog(r: object): { text: string; shown: string } | undefined {
-  const rec = r as Record<string, unknown>;
-  const stop = stopStep(rec);
-  if (!stop || typeof stop.taskId !== "string" || typeof rec.statePath !== "string") return undefined;
+function stopLog(r: DriveResult): { text: string; shown: string } | undefined {
+  const taskId = stopStep(r)?.taskId;
+  if (taskId === undefined) return undefined;
   try {
-    const file = path.join(path.dirname(rec.statePath), "workers", `worker-${safeFileName(stop.taskId)}-0001`, "logs", "agent-stderr.log");
-    const rel = path.relative(process.cwd(), file);
+    const file = path.join(path.dirname(r.statePath), "workers", `worker-${safeFileName(taskId)}-0001`, "logs", "agent-stderr.log");
     const text = fs.readFileSync(file, "utf8");
-    return text.trim() ? { text, shown: rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : file } : undefined;
+    return text.trim() ? { text, shown: pathFrom(process.cwd(), file) } : undefined;
   } catch {
     return undefined;
   }
 }
 
-function stopWhy(r: Record<string, unknown>): string[] | undefined {
-  const stop = stopStep(r);
-  if (!stop) return undefined;
+function stopWhy(r: DriveResult): string[] {
   const why: string[] = [];
-  if (typeof stop.reason === "string" && stop.reason.trim()) why.push(stop.reason.trim());
+  const reason = stopStep(r)?.reason?.trim();
+  if (reason) why.push(reason);
   const log = stopLog(r);
   const last = log?.text.split("\n").map((line) => line.trim()).filter(Boolean).pop();
   if (last) why.push(last.length > 200 ? `${last.slice(0, 199)}…` : last);
   if (log) why.push(`All of it: ${log.shown}`);
-  return why.length ? why : undefined;
+  return why;
 }
 
 /** The TTY view of a `cw -q` result (never for --json or a pipe). */
 export function formatQuickstartHuman(json: unknown): string {
-  const r = json as Record<string, unknown>;
-  if (typeof r.runId !== "string" || typeof r.status !== "string" || typeof r.reportPath !== "string") return safeJsonStringify(json);
-  return formatQuickstartSummary(
-    {
-      runId: r.runId,
-      reportPath: r.reportPath,
-      status: r.status,
-      completedWorkers: r.completedWorkers as number | undefined,
-      plannedWorkers: r.plannedWorkers as number | undefined,
-      agentConfigured: r.agentConfigured as boolean | undefined,
-      why: stopWhy(r),
-    },
-    Boolean(r.reportOpened)
-  );
+  const r = json as AskResult;
+  return formatQuickstartSummary({ ...r, why: stopWhy(r) }, Boolean(r.reportOpened));
 }

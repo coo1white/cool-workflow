@@ -2,7 +2,7 @@
 // accepted result must carry evidence that is grounded, resolves on disk, cites
 // no line past a file's end, and cites only receipts CW accepts. Pure: the
 // shell hands in the disk checks.
-import { hasGroundedEvidence, isVerdictTaskId, receiptIdsIn } from "../trust/evidence-grounding.js";
+import { isGroundedEvidence, isVerdictTaskId, receiptIdsIn } from "../trust/evidence-grounding.js";
 import { isEmptyCapture } from "./result-normalize.js";
 /** The completed verdict/synthesis task that gates the final commit. */
 export function verdictTask(run) {
@@ -20,7 +20,7 @@ export function commitGateErrors(task, result, deps) {
         errors.push({ code: "commit-verifier-missing-evidence", message: `${name} has no evidence` });
     }
     else if (task.requiresEvidence) {
-        if (!hasGroundedEvidence(evidence)) {
+        if (!evidence.some(isGroundedEvidence)) {
             errors.push({ code: "commit-verifier-evidence-ungrounded", message: `${name} evidence is not grounded (needs a path-like locator, URL, or namespace:value token)` });
         }
         const unresolved = deps.unresolvedFileEvidence(evidence);

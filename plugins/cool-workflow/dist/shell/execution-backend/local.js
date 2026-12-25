@@ -1,4 +1,4 @@
-// shell/execution-backend/local.ts — the env a child process CW starts gets.
+// shell/execution-backend/local.ts — the env no child process CW starts gets.
 /** CW's own secrets. No child process gets them, on any path. */
 export const CW_NEVER_FORWARD_ENV = new Set([
     "CW_RELEASE_VERDICT_PRIVKEY", // release verdict signing key — release-flow.mjs only
@@ -6,14 +6,3 @@ export const CW_NEVER_FORWARD_ENV = new Set([
     "CW_BENCH_TRACE_FILE", // benchmark trace path — parent only
     "CW_CHECK_PRIVKEY", // done-receipt signing key — cw check only; an agent holding it could forge receipts
 ]);
-/** PATH and HOME only, never a CW secret. */
-export function buildChildEnv(baseEnv = process.env) {
-    const env = {};
-    for (const name of ["PATH", "HOME"]) {
-        if (baseEnv[name] !== undefined)
-            env[name] = baseEnv[name];
-    }
-    for (const name of CW_NEVER_FORWARD_ENV)
-        delete env[name];
-    return env;
-}

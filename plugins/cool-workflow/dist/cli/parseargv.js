@@ -105,9 +105,5 @@ export function suggestCommand(input, names = KNOWN_COMMANDS) {
             best = candidate;
         }
     }
-    if (best === undefined)
-        return undefined;
-    if (bestDistance > 3 || bestDistance > input.length / 2)
-        return undefined;
-    return best;
+    return bestDistance > 3 || bestDistance > input.length / 2 ? undefined : best;
 }

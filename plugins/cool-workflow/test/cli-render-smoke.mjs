@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// cli-render-smoke -- the calm terminal presentation layer (v0.1.91): the cw-side Reporter
-// (src/shell/reporter.ts) and the zero-dep term primitives (truncate / color-env).
+// cli-render-smoke -- the calm terminal presentation layer (v0.1.91): the end-of-run
+// summary (src/shell/reporter.ts), the color env rules (src/shell/term.ts), and the wrapper core's truncate.
 //
 // Asserts the Step-3 constraints directly, deterministically, with NO live model:
-//   * progress() is a thin write — the line is emitted verbatim (already styled by the caller).
 //   * a blocked no-agent run's `cw -q` end summary (formatQuickstartSummary) points at a run with an agent flag.
 //   * truncate is width-aware; color honors NO_COLOR / CW_NO_COLOR / FORCE_COLOR (the --no-color
 //     flag sets CW_NO_COLOR), independent of isTTY.
@@ -15,7 +14,7 @@ import path from "node:path";
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const cli = path.join(pluginRoot, "dist", "cli.js");
 // v2 moved the terminal presentation layer under dist/shell/ (was flat dist/).
-import { createReporter, formatQuickstartSummary } from "../dist/shell/reporter.js";
+import { formatQuickstartSummary } from "../dist/shell/reporter.js";
 import * as term from "../dist/shell/term.js";
 import {
   createRenderer,
@@ -23,7 +22,7 @@ import {
   sparkleFor,
   FRAME_MS,
   fmtLiveElapsed,
-  truncate as coreTruncate,
+  truncate,
   toolLabel,
   summarizeToolResult,
 } from "../scripts/agents/agent-adapter-core.mjs";
@@ -57,22 +56,11 @@ function withEnv(patch, fn) {
 }
 
 function testTruncateAndWidth() {
-  assert.equal(term.truncate("abcdefghij", 5), "abcd…", "truncate cuts to maxWidth-1 + ellipsis");
-  assert.equal(term.truncate("abc", 10), "abc", "truncate leaves short strings untouched");
-  assert.equal(term.truncate("xy", 1), "…", "truncate to width 1 is just the ellipsis");
-  assert.equal(term.truncate("anything", 0), "", "truncate to width 0 is empty");
-  assert.equal(term.visibleWidth("\x1b[2mhi\x1b[0m"), 2, "visibleWidth ignores ANSI");
-  assert.ok(!ANSI.test(term.stripAnsi("\x1b[32mok\x1b[0m")), "stripAnsi removes escapes");
 
-  // The wrapper-core carries its OWN truncate copy (it's a plain-JS config, can't import the TS
-  // build). They MUST behave identically — assert it directly so the "can't drift" invariant is
-  // real, not aspirational. Covers the edge cases the two copies historically diverged on.
-  const cases = [["abcdefghij", 5], ["abc", 10], ["xy", 1], ["anything", 0], ["x", 0], ["hello", 1],
-    ["\x1b[32mhi\x1b[0m", 5], ["\x1b[32mhello world\x1b[0m", 4], ["exact", 5], ["", 3]];
-  for (const [t, w] of cases) {
-    assert.equal(coreTruncate(t, w), term.truncate(t, w),
-      `core truncate(${JSON.stringify(t)},${w}) must equal term truncate (no drift)`);
-  }
+  // [text, width, expected]: the cut counts what shows, never the color codes.
+  const cases = [["abcdefghij", 5, "abcd…"], ["abc", 10, "abc"], ["xy", 1, "…"], ["anything", 0, ""], ["x", 0, ""], ["hello", 1, "…"],
+    ["\x1b[32mhi\x1b[0m", 5, "\x1b[32mhi\x1b[0m"], ["\x1b[32mhello world\x1b[0m", 4, "hel…"], ["exact", 5, "exact"], ["", 3, ""]];
+  for (const [text, width, expected] of cases) assert.equal(truncate(text, width), expected, `truncate(${JSON.stringify(text)},${width})`);
 
   // Claude-tree labels: file tools show the basename, patterns/commands stay (truncated).
   assert.equal(toolLabel("Read", "/home/dev/src/foo.ts"), "Read(foo.ts)", "file tool -> basename");
@@ -89,7 +77,7 @@ function testTruncateAndWidth() {
   assert.equal(summarizeToolResult("Glob", "a.ts\nb.ts\nc.ts"), "3 files", "Glob -> N files");
   assert.equal(summarizeToolResult("Bash", "exit 0"), "exit 0", "Bash single line -> that line");
   assert.equal(summarizeToolResult("Bash", "x", true), "error", "is_error -> error");
-  console.log("cli-render: truncate + visible-width + core/term parity + toolLabel + result-summary OK");
+  console.log("cli-render: truncate + toolLabel + result-summary OK");
 }
 
 function testColorEnv() {
@@ -142,15 +130,6 @@ function testMachineChannelByteExactUnderForceColor() {
   assert.ok(!ANSI.test(r.stdout), "the --json machine channel carries ZERO ANSI even when FORCE_COLOR is set");
   JSON.parse(r.stdout); // throws if any chrome leaked into the data channel
   console.log("cli-render: --json machine channel stays byte-exact under FORCE_COLOR OK");
-}
-
-function testProgressThinWrite() {
-  for (const isTTY of [true, false]) {
-    const s = fakeStream(isTTY);
-    createReporter(s).progress("[drive] ==> Map ✓ (6/6)");
-    assert.equal(s.text, "[drive] ==> Map ✓ (6/6)\n", "progress writes the (already-styled) line verbatim + newline");
-  }
-  console.log("cli-render: progress thin-write OK");
 }
 
 function testBlocked() {
@@ -343,7 +322,6 @@ function main() {
   testTruncateAndWidth();
   testColorEnv();
   testMachineChannelByteExactUnderForceColor();
-  testProgressThinWrite();
   testBlocked();
   testCursorHygiene();
   testRollingWindowFold();

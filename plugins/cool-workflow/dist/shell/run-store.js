@@ -67,8 +67,8 @@ export function loadRun(runId, cwd) {
         commit.snapshotPath = path.join(run.paths.commitsDir, `${commit.id}.json`);
     return run;
 }
-/** The newest run (by id, which starts with a time stamp) under `cwd`. */
-function sameFolder(a, b) {
+/** True when both paths name one folder that is there, after symlinks. */
+export function sameFolder(a, b) {
     try {
         return fs.realpathSync(a) === fs.realpathSync(b);
     }
@@ -76,6 +76,7 @@ function sameFolder(a, b) {
         return false;
     }
 }
+/** The run under `cwd` whose state.json was saved last. */
 export function latestRunId(cwd) {
     const dir = runsDir(cwd);
     if (!fs.existsSync(dir))

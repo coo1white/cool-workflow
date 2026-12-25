@@ -12,6 +12,7 @@ import { resolveTrustPublicKey, verifyTelemetrySignatures } from "../core/trust/
 import { verifyTelemetryLedgerRecords } from "../core/trust/telemetry-ledger.js";
 import { receiptIntact } from "../core/trust/receipt.js";
 export const BUNDLE_SCHEMA_VERSION = 2;
+// By hand: readdirSync's own recursive walk goes into a linked folder.
 function walkFiles(root) {
     if (!fs.existsSync(root))
         return [];

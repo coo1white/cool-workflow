@@ -1,8 +1,5 @@
 // shell/term.ts — terminal styling, TTY-gated so a piped run prints plain text.
-function isTTY(stream = process.stderr) {
-    return Boolean(stream.isTTY);
-}
-function colorEnabled(stream, env = process.env) {
+function colorEnabled(stream = process.stderr, env = process.env) {
     if ((env.NO_COLOR ?? "") !== "" || (env.CW_NO_COLOR ?? "") !== "")
         return false;
     if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== "" && env.FORCE_COLOR !== "0")
@@ -10,7 +7,7 @@ function colorEnabled(stream, env = process.env) {
     // A terminal that says it cannot show escapes gets none.
     if (env.TERM === "dumb")
         return false;
-    return isTTY(stream);
+    return Boolean(stream.isTTY);
 }
 const ansi = {
     reset: "\x1b[0m",
@@ -40,15 +37,9 @@ export function yellow(text, stream) {
 export function red(text, stream) {
     return style(ansi.red, text, stream);
 }
-/** The styled ✓ / ! / ✗ for a check. */
-export function checkGlyph(status, stream) {
-    const glyph = { ok: "✓", warn: "!", fail: "✗" };
-    const color = {
-        ok: green,
-        warn: yellow,
-        fail: red,
-    };
-    return color[status](`${glyph[status]}`, stream);
+/** The styled ✓ / ✗ for a check. */
+export function checkGlyph(ok, stream) {
+    return ok ? green("✓", stream) : red("✗", stream);
 }
 /** A `Try: <cmd>` recovery hint (brew-style; the command stays plain to copy). */
 export function tryHint(cmd, stream) {
@@ -57,14 +48,6 @@ export function tryHint(cmd, stream) {
 /** A `Next: <cmd>` hint line (the command stays plain so it is copy-pasteable). */
 export function nextHint(cmd, stream) {
     return `${dim("Next:", stream)} ${cmd}`;
-}
-/** Render a multi-line block with consistent 2-space indentation. */
-export function indent(text, spaces = 2) {
-    const prefix = " ".repeat(spaces);
-    return text
-        .split("\n")
-        .map((line) => `${prefix}${line}`)
-        .join("\n");
 }
 /** A `==> Title` section header (brew-style). */
 function sectionHeader(title, stream) {
@@ -77,25 +60,4 @@ export function phaseProgressLine(name, done, total, stream) {
     const glyph = complete ? green("✓", stream) : "»";
     const count = total > 0 ? ` (${done}/${total})` : "";
     return `${sectionHeader(name, stream)} ${glyph}${count}`;
-}
-// ---- width-aware truncation (zero-dep) ----
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
-/** Strip ANSI SGR codes (for measuring visible width). */
-export function stripAnsi(text) {
-    return text.replace(ANSI_RE, "");
-}
-/** Visible width, ignoring ANSI; one column per code point. */
-export function visibleWidth(text) {
-    return [...stripAnsi(text)].length;
-}
-/** Cut plain text to `maxWidth` columns, ending in `…`. Style after. */
-export function truncate(text, maxWidth) {
-    if (maxWidth <= 0)
-        return "";
-    const chars = [...stripAnsi(text)];
-    if (chars.length <= maxWidth)
-        return text;
-    if (maxWidth === 1)
-        return "…";
-    return `${chars.slice(0, maxWidth - 1).join("")}…`;
 }

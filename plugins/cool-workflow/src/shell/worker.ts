@@ -4,7 +4,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createRequire } from "node:module";
 import { RunTask, WorkflowRun } from "../core/state/types.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
 import { evidenceFilePath, isGroundedEvidence, isVerdictTaskId, receiptIdsIn, requireResolvableEvidence } from "../core/trust/evidence-grounding.js";
@@ -13,7 +12,7 @@ import { sha256 } from "../core/hash.js";
 import { stableCompare } from "../core/util/collate.js";
 import { isContainedPath, readInside, replaceFile, safeFileName, writeJson } from "./fs-atomic.js";
 import { appendTelemetryAttestation } from "./telemetry-ledger-io.js";
-import { runLineCitedPastEnd, unresolvedRunFileEvidence } from "./commit.js";
+import { checkReceipts, runLineCitedPastEnd, unresolvedRunFileEvidence } from "./commit.js";
 import { parseAgentReport } from "./execution-backend/agent.js";
 
 export interface WorkerFiles {
@@ -145,8 +144,7 @@ export function acceptResult(run: WorkflowRun, task: RunTask, files: WorkerFiles
   }
   const receipts = receiptIdsIn([...result.evidence, ...result.findings.flatMap((f) => f.evidence)]);
   if (receipts.length) {
-    const receiptIo = createRequire(import.meta.url)("./receipt-io.js") as typeof import("./receipt-io.js");
-    const refused = receiptIo.checkCitedReceipts(run, receipts);
+    const refused = checkReceipts(run, receipts);
     if (refused.length) throw new Error(`Task ${task.id} cites a receipt CW cannot accept: ${refused[0].reason}. Next: ${refused[0].next}`);
   }
   if (task.reviewsRepo) {
