@@ -14,7 +14,8 @@
 // `payload.text`; any other terminal value (its `payload.reason` is
 // surfaced verbatim), or none at all, is a FAILURE - never fabricate a
 // result. `model` is self-reported: the id passed via --model, default
-// "muse-spark-1.3-contributor" (CW_MUSE_MODEL overrides).
+// "muse-spark-1.3-contributor" (CW_MUSE_MODEL overrides, and cw
+// --agent-model wins over both).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -27,6 +28,8 @@ import {
   parseJsonLines,
   persistStderr,
   recordVendorPid,
+  replaceFile,
+  requestedModel,
   spawnVendor,
   writeResult
 } from "./agent-adapter-core.mjs";
@@ -38,7 +41,7 @@ if (!inputPath || !resultPath) {
   process.exit(2);
 }
 
-const modelId = (process.env.CW_MUSE_MODEL || "").trim() || "muse-spark-1.3-contributor";
+const modelId = requestedModel((process.env.CW_MUSE_MODEL || "").trim()) || "muse-spark-1.3-contributor";
 // Reasoning effort: mirrors codex-agent.js's speed cap (muse's own default,
 // "high", is too slow for a worker). A release review gets "medium": a real
 // review at "low" took 9 min (2026-09-07), and "high" risks the 30-min
@@ -100,7 +103,7 @@ function recordJsonLine(line) {
 function runMuse(attempt) {
 state = { buffer: "", usage: undefined, sawTerminal: false, terminal: undefined, terminalReason: undefined, finalText: undefined };
 childStderr = "";
-fs.writeFileSync(promptFile, buildPrompt(inputPath), "utf8");
+replaceFile(promptFile, buildPrompt(inputPath));
 render.action(`muse: running ${modelId} (workspace)…`);
 
 // stdin is closed, so an approval prompt would wait for ever (the 0.2.8 cut
@@ -120,7 +123,7 @@ child.stdout.on("data", (chunk) => {
 
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {

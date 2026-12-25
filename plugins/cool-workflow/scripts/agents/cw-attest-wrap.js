@@ -99,11 +99,17 @@ function main() {
   const { manifestPath, inner } = parseArgs(process.argv.slice(2));
 
   // Run the inner agent: stderr passes through live; stdout is captured to sign.
+  // It never gets the signing key: an agent that has it could sign made-up usage.
+  // Nor the public key: only cw checks, and its path names the folder the key pair was made in.
+  const { CW_AGENT_ATTEST_PRIVKEY: privkey, CW_AGENT_ATTEST_PUBKEY: _pub, ...env } = process.env;
   const child = spawnSync(inner[0], inner.slice(1), {
+    env,
     encoding: "utf8",
     stdio: ["inherit", "pipe", "inherit"],
     maxBuffer: 64 * 1024 * 1024
   });
+  // Not started (no such program), or stopped from outside: say so, or the hop fails with no reason at all.
+  if (child.error || child.signal) process.stderr.write(`cw-attest-wrap: ${inner[0]}: ${child.error ? child.error.message : `killed by ${child.signal}`}\n`);
   const exitCode = typeof child.status === "number" ? child.status : 1;
   const stdout = String(child.stdout || "");
 
@@ -112,7 +118,7 @@ function main() {
   let out = stdout;
   try {
     const report = parseReport(stdout);
-    const privateKey = resolveKey(process.env.CW_AGENT_ATTEST_PRIVKEY);
+    const privateKey = resolveKey(privkey);
     const manifest = manifestPath && fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")) : undefined;
     if (report && report.usage && privateKey && manifest) {
       const inputPath = manifest.inputPath;
@@ -141,8 +147,8 @@ function main() {
     out = stdout;
   }
 
-  process.stdout.write(out);
-  process.exit(exitCode);
+  // Exit only when all of it is written: a pipe takes 64 KB at a time, and exit drops the rest.
+  process.stdout.write(out, () => process.exit(exitCode));
 }
 
 main();

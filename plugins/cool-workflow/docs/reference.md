@@ -102,7 +102,7 @@ verifier-gated commit, and writes the report.
 | `-r`, `--repo PATH`, `-d`, `--dir PATH` | The folder to review. One that is missing, or is a file, or an empty value (`--repo "$UNSET"`), is refused: exit 1, nothing written. |
 | `-claude` `-codex` `-gemini` `-opencode` `-deepseek` `-muse` `-copilot` `-antigravity` `-grok` | Pick the agent. See [Agents and wrappers](#agents-and-wrappers). |
 | `--agent-command CMD` | Any agent command, with `{{input}}` and `{{result}}` in it. Same as `CW_AGENT_COMMAND`. |
-| `--agent-model NAME` | The model to ask for (`CW_AGENT_MODEL`). Passed to the agent as `{{model}}`. |
+| `--agent-model NAME` | The model to ask the agent for, as its own CLI spells it. See [Agents and wrappers](#agents-and-wrappers). |
 | `--agent-timeout-ms N` | Kill an agent after N ms (`CW_AGENT_TIMEOUT_MS`; default 10 minutes; at most 24 days). Text that is not a number of ms is refused, exit 1. |
 | `--json` | Print the result as one JSON object on stdout. |
 | `--quiet` | No `[drive]` progress lines. Agent output is not changed. |
@@ -215,6 +215,10 @@ $CW_HOME/agent-config.json            a saved agent setup (optional)
   the report has no `## Check Receipts` part.
 - A symlink, hard link, pipe or folder found in place of `report.md`,
   `report.html` or a worker's `input.md` is removed, never written through.
+  The shipped wrappers do the same with a symlink or pipe in place of
+  `result.md`, `transcript.md` or `logs/agent-stderr.log`, so an agent held
+  in a sandbox cannot use them to write outside it. They write nothing at
+  all when the worker folder itself was swapped for another one.
 - A `state.json` that is not a plain file inside the run's own folder is
   refused; a `telemetry.json` like that reads as a broken ledger. A worker's
   folder that is a link out of the run folder stops the drive.
@@ -248,7 +252,8 @@ Work that was accepted is kept.
 
 - Run it in the project folder, or add `--repo <path>`.
 - Ctrl-C stops after the current step and prints the resume line. A second
-  Ctrl-C exits at once and kills the agents still at work.
+  Ctrl-C, or closing the terminal, exits at once and kills the agents still
+  at work.
 - A worker that ran past its time limit is parked at once, not tried
   again: an agent that hung once will most likely hang again. Raise
   `CW_AGENT_TIMEOUT_MS`, or check the agent command.
@@ -719,9 +724,11 @@ bundle is kept. CW cannot make that party itself.
 ### What an agent gets
 
 CW starts the agent argv-style (`shell: false`), in the repository folder,
-with stdin closed and a short, fixed env: `PATH`, `HOME`, `USER`,
-provider-key names (`CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `GEMINI_`,
-...) and the proxy and CA settings. These are never passed on, whatever
+with stdin closed and a short, fixed env: `PATH`, `HOME`, `USER`, the
+folders an agent CLI may keep its login in (`XDG_CONFIG_HOME`,
+`XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`), provider-key names
+(`CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `GEMINI_`, ...) and the proxy
+and CA settings. These are never passed on, whatever
 their prefix (`CW_NEVER_FORWARD_ENV` in
 `src/shell/execution-backend/local.ts`):
 
@@ -729,8 +736,25 @@ their prefix (`CW_NEVER_FORWARD_ENV` in
 - `CW_CHECK_PRIVKEY`: the receipt signing key;
 - `CW_WORKBENCH_TOKEN`, `CW_BENCH_TRACE_FILE`.
 
+`CW_AGENT_ATTEST_PRIVKEY`, the usage signing key, goes only as far as the
+wrapper that signs. `cw-attest-wrap.js` and every shipped vendor wrapper take
+it out of the env of the program they start, and `CW_AGENT_ATTEST_PUBKEY` too,
+as its path names the folder the pair was made in. When its value is a file
+path, keep that file where the agent has no reason to read.
+
 CW keeps no record of the command line it ran, so a key given there lands
 in none of its files.
+
+In `logs/agent-stderr.log` and `transcript.md`, text that looks like a
+credential is cut to its first 4 characters and `***[REDACTED]`: known key
+shapes (OpenAI, Anthropic, xAI, Groq, Google, AWS, GitHub, GitLab, Slack,
+Stripe, npm, Hugging Face, JWT), private key blocks, `Authorization`
+headers, `--token <value>` flags, the login in a URL, and `name=value` or
+JSON pairs named like `api_key`, `token`, `secret` or `password`. A short
+word or number after `token:` or `api key:` counts as plain text and stays.
+It works by shape, so a secret with no such shape or name stays too.
+`result.md` is the agent's answer, which a signature may cover, and is never
+changed. Read a log, a report or a bundle before you share it.
 
 CW is not an OS sandbox. The only limit CW enforces itself is that
 `result.md` is a plain file inside its worker folder. Reads,
@@ -789,6 +813,15 @@ opencode, muse found on `PATH` (`CW_NO_AUTO_AGENT=1` turns that off).
 Copilot, antigravity and grok are used only when asked for. A release
 checks live only the vendors with a real-login receipt; a beta vendor has
 a wrapper and an offline test only.
+
+`--agent-model NAME` reaches the CLI of every agent above as that CLI's own
+model flag, and wins over the `CW_<VENDOR>_MODEL` variables. Spell the name
+as the CLI does; the three that run opencode take `provider/model`. CW does
+not check it: a name the CLI refuses fails the worker. In an agent command
+of your own it fills `{{model}}`; around a shipped wrapper, write
+`{{input}} {{result}} --model {{model}}`. `CW_AGENT_MODEL`, and `model` in
+`agent-config.json`, fill `{{model}}` in your own command only: with
+`builtin:<name>` they change nothing.
 
 The wrappers live in `scripts/agents/` and are never imported by `src/`.
 `builtin:claude` is `scripts/agents/claude-p-agent.js`: it feeds

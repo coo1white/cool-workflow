@@ -913,12 +913,15 @@ function releaseFixtureNonAncestorPrevTag() {
     fs.rmSync(path.join(dir, ".cw-release"), { recursive: true, force: true });
     const stub = writeStub(dir);
     const home = path.join(dir, ".cw-home");
+    // The key signs here and goes to no child: the gate (build and tests) and
+    // the vendor check both fail when they see it.
+    const seesNoKey = 'node -e "process.exit(process.env.CW_RELEASE_VERDICT_PRIVKEY ? 1 : 0)"';
     const env = {
       ...process.env,
-      CW_RELEASE_FLOW_GATE_CMD: "node -e 0",
-      // --cut runs the LIVE vendor preflight unless skipped; the other --cut
-      // cases in this file all stub or skip it the same way.
-      CW_SKIP_VENDOR_PREFLIGHT: "1",
+      CW_RELEASE_FLOW_GATE_CMD: seesNoKey,
+      CW_RELEASE_FLOW_PREFLIGHT_CMD: seesNoKey,
+      CW_SKIP_VENDOR_PREFLIGHT: "",
+      CW_PREFLIGHT_VENDORS: "codex",
       STUB_SHA: sha,
       CW_NO_AUTO_AGENT: "1",
       CW_HOME: home,
@@ -928,6 +931,7 @@ function releaseFixtureNonAncestorPrevTag() {
     };
     const r = run("node", [FLOW, "--cut", "--version", "9.9.9", "--dry-run"], dir, env);
     assert.equal(r.code, 0, `signed --cut --dry-run should pass:\n${r.err}\n${r.out}`);
+    assert.doesNotMatch(r.err, /warning: vendor preflight/, "a vendor check must not be given the signing key");
     assert.ok(fs.existsSync(sigPath), "signing runs before cut()'s dry-run short-circuit");
     const verify = spawnSync("node", [VERIFY_SCRIPT, verdictPath, sigPath, pubPath], { encoding: "utf8" });
     assert.equal(verify.status, 0, "the --cut --dry-run signature must also verify");

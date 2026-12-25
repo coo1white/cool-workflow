@@ -7,7 +7,8 @@
 // runner: it sets the variant env (display label + model) and delegates to
 // opencode-agent.js, so the run/parse/provenance logic lives in ONE place.
 //
-// Override the model with CW_DEEPSEEK_MODEL (default deepseek/deepseek-v4-flash).
+// Override the model with CW_DEEPSEEK_MODEL (default deepseek/deepseek-v4-flash);
+// cw --agent-model wins over it.
 // Requires opencode installed AND a DeepSeek provider configured in opencode
 // (`opencode auth login` or DEEPSEEK_API_KEY). Without that, opencode exits
 // nonzero and CW fails closed - it never fabricates a result.

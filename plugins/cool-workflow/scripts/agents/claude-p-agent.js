@@ -25,14 +25,12 @@
 // Point CW at it (from plugins/cool-workflow/), or use the `builtin:claude` alias:
 //   CW_AGENT_COMMAND="node $(pwd)/scripts/agents/claude-p-agent.js {{input}} {{result}}"
 
-import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 // Share the ONE canonical result contract with the codex/gemini/opencode
 // wrappers instead of carrying a private copy. A drifted inline copy (ASCII
 // hyphens silently became em-dashes here) meant claude was sent a different
 // instruction text than the other providers for the same contract.
-import { buildPrompt, createRenderer, persistStderr, spawnVendor, toolLabel, summarizeToolResult, buildFailureDetail, recordVendorPid } from "./agent-adapter-core.mjs";
+import { buildPrompt, createRenderer, persistStderr, spawnVendor, toolLabel, summarizeToolResult, buildFailureDetail, recordVendorPid, requestedModel, writeResult } from "./agent-adapter-core.mjs";
 
 const inputPath = process.argv[2];
 const resultPath = process.argv[3];
@@ -46,31 +44,59 @@ if (!inputPath || !resultPath) {
 // a Verdict prompt, which carries every earlier result, passes that on real
 // runs (spawn E2BIG). stdin has no such limit.
 const prompt = buildPrompt(inputPath);
+// `claude --model <alias or full name>`, only when cw was given --agent-model.
+const askedModel = requestedModel();
+const modelArgs = askedModel ? ["--model", askedModel] : [];
+
+// Save the answer to result.md (CW is transport). claude can report a failed run
+// (`is_error`: an API error, a limit) or give no text, and still exit 0. That is
+// not an answer: no result.md, no report, exit 1. The same when it cannot be saved.
+function saveAnswer(text, isError, stderrText) {
+  const hasText = typeof text === "string" && text.trim();
+  let detail = "claude produced no result text - refusing to fabricate a result";
+  if (isError) detail = `claude reported an error (exit 0): ${hasText ? text.trim() : "no reason given"}`;
+  else if (hasText) {
+    try {
+      return writeResult(resultPath, text);
+    } catch (error) {
+      detail = `claude's answer was not saved: ${error.message}`;
+    }
+  }
+  persistStderr(resultPath, stderrText.trim() ? `${stderrText.trim()}\n${detail}` : detail);
+  process.stderr.write(`${detail}\n`);
+  process.exit(1);
+}
 const streamEnabled = process.env.CW_AGENT_STREAM !== "0" && process.env.CW_NO_STREAM !== "1";
 const traceEnabled = streamEnabled && Boolean(process.stderr.isTTY);
 
 if (!streamEnabled) {
   // Legacy default: --output-format json and verbatim stdout forwarding. This is
   // the public wrapper contract existing users already scripted against.
-  const child = spawnSync("claude", ["-p", "--output-format", "json", "--allowedTools", "Read,Grep,Glob"], {
-    input: prompt,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-    shell: false
+  const child = spawnVendor("claude", "claude", ["-p", "--output-format", "json", "--allowedTools", "Read,Grep,Glob", ...modelArgs], { stdio: ["pipe", "pipe", "pipe"] }, resultPath);
+  child.stdin.on("error", () => {});
+  child.stdin.end(prompt);
+  // Not spawnSync: the PID must be on record while claude runs, so cw can stop
+  // claude too when it kills this wrapper at the time limit.
+  recordVendorPid(child);
+  let out = "";
+  let err = "";
+  child.stdout.setEncoding("utf8").on("data", (d) => { out += d; });
+  child.stderr.setEncoding("utf8").on("data", (d) => { err = (err + d).slice(-65536); });
+  const code = await new Promise((resolve) => {
+    child.on("error", (error) => {
+      persistStderr(resultPath, `claude spawn failed: ${error.message}`);
+      process.stderr.write(`claude spawn failed: ${error.message}\n`);
+      process.exit(1);
+    });
+    child.on("close", resolve);
   });
-  if (child.error) {
-    persistStderr(resultPath, `claude spawn failed: ${child.error.message}`);
-    process.stderr.write(`claude spawn failed: ${child.error.message}\n`);
-    process.exit(1);
-  }
-  if (child.status !== 0) {
-    const detail = String(child.stderr || `claude exited ${child.status}`);
+  if (code !== 0) {
+    const detail = err || `claude exited ${code}`;
     persistStderr(resultPath, detail);
     process.stderr.write(detail);
-    process.exit(child.status === null ? 1 : child.status);
+    process.exit(code === null ? 1 : code);
   }
 
-  const out = String(child.stdout || "");
   let parsed;
   try {
     parsed = JSON.parse(out);
@@ -80,8 +106,9 @@ if (!streamEnabled) {
     process.exit(1);
   }
 
-  fs.writeFileSync(resultPath, String(parsed.result || ""), "utf8");
-  process.stdout.write(out);
+  saveAnswer(parsed?.result, parsed?.is_error, err);
+  // Exit only when all of it is written: a pipe takes 64 KB at a time, and exit drops the rest.
+  await new Promise((resolve) => process.stdout.write(out, resolve));
   process.exit(0);
 }
 
@@ -104,7 +131,7 @@ const transcriptPath = path.join(path.dirname(resultPath), "transcript.md");
 const child = spawnVendor(
   "claude",
   "claude",
-  ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools", "Read,Grep,Glob"],
+  ["-p", "--output-format", "stream-json", "--verbose", "--allowedTools", "Read,Grep,Glob", ...modelArgs],
   { stdio: ["pipe", "pipe", "pipe"] },
   resultPath
 );
@@ -119,10 +146,11 @@ recordVendorPid(child);
 let model;
 let usage;
 let resultText;
+let resultIsError = false;
 let buf = "";
 let childStderr = "";
 child.stderr.setEncoding("utf8");
-child.stderr.on("data", (d) => { if (childStderr.length < 1024 * 1024) childStderr += d; });
+child.stderr.on("data", (d) => { childStderr = (childStderr + d).slice(-65536); });
 
 render.action("claude: reading the repo (read-only)…");
 
@@ -176,7 +204,8 @@ function renderEvent(ev) {
   } else if (ev.type === "result") {
     if (typeof ev.result === "string") resultText = ev.result;
     if (ev.usage && typeof ev.usage === "object") usage = ev.usage;
-    if (ev.is_error) render.fail();
+    resultIsError = Boolean(ev.is_error);
+    if (resultIsError) render.fail();
   }
 }
 
@@ -202,14 +231,7 @@ child.on("close", (code) => {
     process.stderr.write(`claude exited ${code === null ? "(timeout/killed)" : code}\n`);
     process.exit(code === null ? 1 : code);
   }
-  if (typeof resultText !== "string") {
-    // Fail closed: no result event ⇒ no result.md ⇒ CW records a failed hop.
-    persistStderr(resultPath, childStderr.trim() || "claude produced no result event — refusing to fabricate a result");
-    process.stderr.write("claude produced no result event — refusing to fabricate a result\n");
-    process.exit(1);
-  }
-  // Persist the AGENT's final markdown to the worker's result.md (CW is transport).
-  fs.writeFileSync(resultPath, resultText, "utf8");
+  saveAnswer(resultText, resultIsError, childStderr);
   // The single JSON CW consumes on STDOUT (data channel): model + usage + result.
   process.stdout.write(JSON.stringify({ model, usage, result: resultText }));
 });

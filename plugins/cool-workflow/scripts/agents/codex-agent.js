@@ -35,6 +35,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  buildFailureDetail,
   buildPrompt,
   createRenderer,
   emitReport,
@@ -42,6 +43,7 @@ import {
   parseJsonLines,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor,
   writeResult
 } from "./agent-adapter-core.mjs";
@@ -79,14 +81,20 @@ const prompt = buildPrompt(inputPath);
 const render = createRenderer({ env: process.env, stderr: process.stderr, label: "codex" });
 const transcriptPath = path.join(path.dirname(resultPath), "transcript.md");
 const state = { provider: "codex", buffer: "", model: undefined, usage: undefined, renderer: render };
-const capturedStdout = [];
 let childStderr = "";
 function recordJsonLine(line) {
-  capturedStdout.push(line);
+  let ev;
   try {
-    JSON.parse(line);
+    ev = JSON.parse(line);
   } catch {
     state.invalidJson = true;
+    return;
+  }
+  // Under --json codex says why a run failed (a usage limit, a refused login)
+  // in an `error` or `turn.failed` event on stdout, with stderr often empty.
+  if (ev && (ev.type === "error" || ev.type === "turn.failed")) {
+    const reason = ev.error?.message ?? ev.message;
+    if (typeof reason === "string" && reason) state.errorText = reason;
   }
 }
 
@@ -113,6 +121,10 @@ if (!SANDBOX_MODES.has(sandbox)) {
   process.exit(2);
 }
 
+// `codex exec --model <id>`, only when cw was given --agent-model; else codex
+// uses the model in its own config.toml.
+const askedModel = requestedModel();
+
 render.action(`codex: reading the repo (${sandbox})…`);
 
 const args = [
@@ -124,6 +136,7 @@ const args = [
   finalPath,
   "--sandbox",
   sandbox,
+  ...(askedModel ? ["--model", askedModel] : []),
   "--color",
   "never",
   "-"
@@ -137,7 +150,9 @@ const child = spawnVendor("codex", "codex", args, {
 // wrapper on a timeout (see agent-adapter-core recordVendorPid).
 recordVendorPid(child);
 
-child.stdin.setDefaultEncoding("utf8");
+// A codex that exits before reading all of stdin gives EPIPE here; its exit
+// code and stderr are what the close handler below reports.
+child.stdin.on("error", () => {});
 child.stdin.end(prompt);
 
 child.stdout.setEncoding("utf8");
@@ -149,7 +164,7 @@ child.stdout.on("data", (chunk) => {
 // surfaced only on a non-zero exit.
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
@@ -164,7 +179,7 @@ child.on("close", (code) => {
   render.finishLive();
   render.writeTranscript(transcriptPath);
   if (code !== 0) {
-    const detail = childStderr.trim() || `codex exited ${code === null ? "(timeout/killed)" : code}`;
+    const detail = buildFailureDetail({ label: "codex", code, childStderr, partialText: state.errorText });
     persistStderr(resultPath, detail);
     process.stderr.write(`${detail}\n`);
     process.exit(code === null ? 1 : code);
@@ -200,5 +215,5 @@ child.on("close", (code) => {
     process.exit(1);
   }
 
-  emitReport(state.model || detectCodexModel(), state.usage, resultText);
+  emitReport(state.model || askedModel || detectCodexModel(), state.usage, resultText);
 });

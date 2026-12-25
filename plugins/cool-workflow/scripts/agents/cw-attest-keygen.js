@@ -7,7 +7,7 @@
 // half — it can verify attribution but never forge a signature.
 //
 // Usage:
-//   node cw-attest-keygen.js [--out-dir DIR]   # writes cw-attest.key + cw-attest.pub
+//   node cw-attest-keygen.js [--out-dir DIR]   # writes cw-attest.key + cw-attest.pub (never over an old one)
 //   node cw-attest-keygen.js --print           # print both PEMs to stdout, write nothing
 
 import fs from "node:fs";
@@ -32,9 +32,16 @@ const outDir = path.resolve(arg("--out-dir", process.cwd()));
 const keyPath = path.join(outDir, "cw-attest.key");
 const pubPath = path.join(outDir, "cw-attest.pub");
 fs.mkdirSync(outDir, { recursive: true });
+// Never over an old key: it is lost for good, and the new key would take the old
+// file's perms (the mode below counts only for a file that is made new).
+for (const file of [keyPath, pubPath]) {
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })) continue;
+  process.stderr.write(`cw-attest-keygen: ${file} is already there; nothing was written. Move it away, or name another folder with --out-dir.\n`);
+  process.exit(1);
+}
 // Private key: owner-only perms (0600). It is NEVER committed to .cw/ or config.
-fs.writeFileSync(keyPath, privatePem, { mode: 0o600 });
-fs.writeFileSync(pubPath, publicPem);
+fs.writeFileSync(keyPath, privatePem, { mode: 0o600, flag: "wx" });
+fs.writeFileSync(pubPath, publicPem, { flag: "wx" });
 
 process.stdout.write(
   [

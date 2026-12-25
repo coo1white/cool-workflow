@@ -28,6 +28,7 @@ import {
   parseJsonLines,
   persistStderr,
   recordVendorPid,
+  requestedModel,
   spawnVendor,
   writeResult
 } from "./agent-adapter-core.mjs";
@@ -43,7 +44,8 @@ if (!inputPath || !resultPath) {
 // (DeepSeek via opencode). The variant sets CW_OPENCODE_LABEL + CW_OPENCODE_MODEL;
 // see deepseek-agent.js. Unset = plain opencode, unchanged behavior.
 const label = process.env.CW_OPENCODE_LABEL || "opencode";
-const requestedModel = process.env.CW_OPENCODE_MODEL || "";
+// cw --agent-model wins over that variable.
+const askedModel = requestedModel(process.env.CW_OPENCODE_MODEL);
 
 const prompt = buildPrompt(inputPath);
 const render = createRenderer({ env: process.env, stderr: process.stderr, label });
@@ -52,7 +54,7 @@ const state = {
   provider: label,
   buffer: "",
   // opencode --format json carries NO model field; record the model we asked for.
-  model: requestedModel || undefined,
+  model: askedModel || undefined,
   usage: undefined,
   textFragments: [],
   finalResult: undefined,
@@ -127,7 +129,7 @@ const args = [
   "--format",
   "json",
   "--dangerously-skip-permissions",
-  ...(requestedModel ? ["--model", requestedModel] : [])
+  ...(askedModel ? ["--model", askedModel] : [])
 ];
 
 const child = spawnVendor("opencode", "opencode", args, {
@@ -151,7 +153,7 @@ child.stdout.on("data", (chunk) => {
 // Capture opencode's own stderr (do NOT inherit) so it can never corrupt the live region.
 child.stderr.setEncoding("utf8");
 child.stderr.on("data", (chunk) => {
-  if (childStderr.length < 1024 * 1024) childStderr += chunk;
+  childStderr = (childStderr + chunk).slice(-65536); // the end, where the reason is
 });
 
 child.on("error", (error) => {
