@@ -41,7 +41,7 @@
 
 ### assess:maintainability
 
-### assess:anticensorship
+### assess:domain
 
 ## Verification Log
 

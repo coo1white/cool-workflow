@@ -1,15 +1,18 @@
 # Conformance suite
 
-This suite is the spec in test form. It says what the old build does,
-as black-box checks. A new build is done when it goes green here.
+This suite is the spec in test form: black-box checks of what `cw` does.
+It was written against the first build (0.1.x) to judge the rebuild, which
+passed it and became the product on 2026-07-05. Today it judges the one build in
+`plugins/cool-workflow/`, in CI on every PR.
 
 ## Rules for every case
 
 1. Black box only. A case talks to the CLI through `lib.run(...)` and
    reads the files the CLI writes. It must NEVER read the source of any
    build, and never test inner structure.
-2. Green on old first. A case that does not pass against the old build
-   is wrong — the old build is the source of truth, not the case.
+2. The shipped build is the source of truth. A new case must pass
+   against the build on `main`, or come in the PR that changes that
+   behavior and says so.
 3. One case file = one behavior area. Name: `<area>-<what>.case.mjs`.
 4. No network. No model calls. Where an agent is needed, use a fake
    agent script written into the case's own work dir, wired up with
@@ -19,10 +22,11 @@ as black-box checks. A new build is done when it goes green here.
 
 ## Run it
 
+From this folder, after `npm run build` in `plugins/cool-workflow/`:
+
 ```bash
-node run.mjs --bin ../../plugins/cool-workflow/dist/cli.js   # old build — must be 100%
-node run.mjs --bin <new build cli.js>                        # new build — the goal
-node run.mjs --bin ... --filter ledger                       # one area
+node run.mjs --bin ../../plugins/cool-workflow/dist/cli.js                    # must be 100%
+node run.mjs --bin ../../plugins/cool-workflow/dist/cli.js --filter pipeline  # one area
 ```
 
 ## Why `run.mjs` looks like `test/run-all.mjs`

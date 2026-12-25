@@ -12,7 +12,8 @@ code (cw's own reviewer agent, or a person):
    the plan in the PR text; the PR pastes the gates the plan names.
 
 Merge needs green CI and the reviewer's word. The agent that wrote the
-code never approves it. Release is the operator's own command.
+code never approves it. A patch or a minor ships by itself from green
+`main`; a major from 1.0 is the operator's own command.
 
 ## What a reviewer stops
 
@@ -23,10 +24,12 @@ rule and its reason. When a new lesson is learned, add it here.
 ### Release
 
 - **A hand-made release.** Never `git tag` by hand; never hand-write a
-  verdict file; the operator runs `npm run release -- X.Y.Z`. Why: only
-  the gated flow (gate, independent review, signed verdict) may put a
-  tag on npm. Runbook: "Release (operator runbook)" in
-  `plugins/cool-workflow/docs/reference.md`.
+  verdict file. The `auto-patch` job makes the tag of a patch or a minor;
+  for a major from 1.0 the operator runs `npm run release -- X.0.0`. Why:
+  only a gated flow may put a tag on npm: the gate, then either CI's check
+  that the tag is the plain version bump of a green `main` commit, or an
+  independent review with a signed verdict. Runbook: "Release (operator
+  runbook)" in `plugins/cool-workflow/docs/reference.md`.
 - **A read-only or low-effort release review.** The independent reviewer
   must run EXECUTE-capable; never trust a read-only/low-effort verdict.
   Why: a reviewer that cannot run the gate it judges makes up a REJECTED
@@ -36,6 +39,9 @@ rule and its reason. When a new lesson is learned, add it here.
   to workspace-write.
 
 ### Context packs and agent output
+
+The context pack tool (`source-context`), its source profiles and the result
+cache were removed in batch 5 (2026-11-12). Their lessons stay.
 
 - **One PR for `.jsonl` slimming, god-object refactors and line-count
   cuts.** Do not treat them as the same task. Why: they have different
@@ -48,10 +54,9 @@ rule and its reason. When a new lesson is learned, add it here.
   rendering must be explicit opt-in (`CW_AGENT_STREAM=1`), TTY-gated, and
   still silent when piped. Why: default stdout/stderr bytes are a POLA
   contract.
-- **One more context or cache mechanism.** Map, Assess, Verify and
-  Verdict have opt-in result cache use; do not add another context or
-  cache mechanism without new measured need. Use narrow source profiles
-  first.
+- **One more context or cache mechanism.** Do not add a context or cache
+  mechanism without new measured need. Today there is none: Verify and
+  Verdict get the earlier results in their `input.md`, and that is all.
 
 ### Digests (lessons from `cw ledger`, removed in batch 5)
 
@@ -88,28 +93,27 @@ rule and its reason. When a new lesson is learned, add it here.
 ### Gates and repo mechanics
 
 - **A unit test out of place.** Unit tests sit in folders that mirror
-  `src/` (a test of `src/core/state/run-paths.ts` goes in
-  `test/core/state/`); smokes stay flat at the top of `test/`.
+  `src/` (a test of `src/core/util/cli-args.ts` goes in
+  `test/core/util/`); smokes stay flat at the top of `test/`.
   `test/test-layout-smoke.mjs` holds this shape.
 - **A ratchet gain not locked.** `test/perf-ratchet-smoke.mjs` fails when
   a count in `scripts/bench/perf-ceilings.json` (modules loaded, state
-  reads, whole-state JSON round trips, fsyncs, git processes) goes up, and
-  also when it goes down: lock a gain by lowering the ceiling in the same
+  reads, whole-state JSON round trips, fsyncs, renames, git processes) goes
+  up, and also when it goes down: lock a gain by lowering the ceiling in the same
   diff (`node scripts/bench/perf-counts.mjs --update`, which never raises
   one). Why: CW's own work is held by this count ratchet.
 - **A copied helper.** A pure helper of twenty lines or less that three
   files need lives once in `src/core/util/`; a copy is a bug. Today that
   is `cli-args.ts` (with `findProgram`, the one PATH walk) and
-  `collate.ts` (`compareBytes`, `formatCounts`), modules every command
-  already loads, so sharing adds no module load (a new module would raise
-  the ratchet above). Copies whose bodies differ in what they do stay
-  apart. `test/core/util/cli-args-sharedhelpers.test.mjs`,
-  `cli-args-findprogram.test.mjs` and
-  `test/core/pipeline/drivedecide-moved-from-drive.test.mjs` hold the
-  merged ones to one home. Test set-up has the same rule: scratch folders,
+  `collate.ts` (`stableCompare`). A new module raises the module count in
+  the ratchet above, so put a helper in one that is loaded already. Copies
+  whose bodies differ in what they do stay apart.
+  `test/core/util/cli-args-findprogram.test.mjs` holds the PATH walk to one
+  home. Test set-up has the same rule: scratch folders,
   agent env, stub agents and the `cw` runner live once in `test/helpers/`.
 - **A file moved between the two docs trees without a check.**
-  `plugins/cool-workflow/docs/` is the shipped man-page tree: it is in
+  `plugins/cool-workflow/docs/` ships (the reference and the release
+  history): it is in
   `package.json`'s npm `files` allowlist, so it ships to every
   `npm`/`brew` install. `plugins/cool-workflow/project/docs/` (moved from
   repo-root `docs/` in the root consolidation, 2026-08-04) is

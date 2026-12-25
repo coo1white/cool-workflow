@@ -10,10 +10,10 @@ findings are worked out in private, never let out as public 0-days.**
 
 A committed worked example is at
 [`examples/audits/self-audit-cool-workflow-v0.2.6.md`](../examples/audits/self-audit-cool-workflow-v0.2.6.md)
-— a true, line-cited self-audit of this repo, currently verifiable: every citation resolves
-against the tree (re-run `docs/scripts/verify-audit-cites.js` against it yourself). Read it
-together with this guide; it is the template every put-out audit is to keep to. An earlier
-snapshot, [`self-audit-cool-workflow-v0.1.42.md`](../examples/audits/self-audit-cool-workflow-v0.1.42.md),
+— a true, line-cited self-audit of this repo at commit `4121cb01`. Every citation resolves at
+that commit (its "Reproduce" part has the commands); most of the files it cites are gone from
+today's tree. Read it together with this guide; it is the template every put-out audit is to
+keep to. An earlier snapshot, [`self-audit-cool-workflow-v0.1.42.md`](../examples/audits/self-audit-cool-workflow-v0.1.42.md),
 is kept for history — its citations predate the core/shell `src/` split and no longer resolve.
 For a citation-free structure template that cannot go stale, see
 [`examples/sample-architecture-review.md`](../examples/sample-architecture-review.md).
@@ -64,23 +64,22 @@ A CW audit record may be trusted only as far as the reader has a grip on CW's bo
 **Every put-out audit MUST carry an enforcement-boundary disclaimer.** The straight
 way to put it:
 
-- **CW enforces:** worker result-output write acceptance (the lexical + realpath-hardened
-  path boundary). That is the dimension CW in fact gates in-process.
-- **CW attests (does NOT enforce on the default path):** OS read/write/exec, network
-  access, and env exposure are *attested to the host* on the `node`/`bun`/`shell`/`remote`/
-  `ci` backends. A profile that says `network:none` makes a record that *reads*
-  shut in while CW enforced only the write boundary. For true enforcement of those
-  dimensions, run under the `container` backend or an OS-level sandbox.
+- **CW enforces:** a worker's `result.md` is a plain file inside that worker's folder. That
+  is the one limit on the agent CW gates in-process.
+- **CW does NOT enforce:** what the agent reads, writes, runs or sends over the network. That
+  is the agent host's job. CW has no sandbox profiles and no container backend (both were
+  removed on 2026-11-12), and its record does not say what the agent was kept from. For true
+  enforcement, run the agent in a container or an OS-level sandbox of your own.
 - **CW records but does not verify:** the agent's model id is *self-reported* by the agent
-  child; the review/commit separation-of-duties gate is *caller-asserted* (the OS user is
-  the trust boundary — **CW is not an auth server**).
-- **Evidence is presence-grounded, not proven-correct by default.** The commit gate
-  needs evidence to be *machine-shaped* (a `file:line` locator, URL, or
-  `namespace:value` token — not free prose). That keeps out made-up prose, but it does
-  not, by default, give proof that the cited line says what the finding claims. Turn on
-  `CW_REQUIRE_RESOLVABLE_EVIDENCE=1` to in addition fail closed when a file locator does
-  not resolve on disk. **Whether the claim is right is still the human auditor's job** — see
-  "Cite-verification methodology" below.
+  child. Token usage and results are signed only when the operator set up signing. The OS
+  user is the trust boundary — **CW is not an auth server**.
+- **Evidence is presence-grounded, not proven-correct.** The Verify and Verdict tasks, and
+  every P0, P1 or P2 finding, need evidence that is *machine-shaped* (a `file:line` locator,
+  URL, or `namespace:value` token — not free prose). For the verdict's own evidence CW also
+  looks for the file on disk (`CW_REQUIRE_RESOLVABLE_EVIDENCE`, on by default) and refuses a
+  line past the end of a file; the files other tasks cite are not looked up. None of this
+  gives proof that the cited line says what the finding claims. **Whether the claim is right
+  is still the human auditor's job** — see "Cite-verification methodology" below.
 
 These are not gaps to keep out of view; they come from CW's "delegate, don't execute /
 not an auth server" position. What you get is a straight record, so **mark the
@@ -94,11 +93,12 @@ the model). Put CW together with OS-level controls when a limit has truly to be 
 1. **Get leave.** Audit your own repo, or one you have clear leave to
    look over. (Do not audit third-party repos without agreement.)
 2. **Run the architecture-review workflow.** CW sends the mapper/assessor lenses to
-   your set-up agent backend (CW delegates execution — it never runs a model itself),
+   your own agent (`cw -q "<question>" -claude`; CW never runs a model itself),
    and the verifier gate needs grounded evidence before the verdict commits. The
-   report it makes keeps to the structure in
+   report opens with the verdict's answer, then holds each worker's result. The write-up
+   you make from it keeps to the structure in
    [`examples/sample-architecture-review.md`](../examples/sample-architecture-review.md):
-   Short Answer → Ranked Risks → Non-Issues → Recommended Changes → Verification Log.
+   Short Answer → Ranked Risks → Non-Issues → Recommended Changes, with a Verification Log.
 3. **Make the raw verdict into a put-out work.** The raw run output is a starting point,
    not a finished put-out work. Cut it down to sharp, ranked findings, and **check
    every cite again by hand** (next part).
@@ -124,14 +124,14 @@ what the finding says.** Verification has three layers:
 **Do this before putting it out:**
 
 - Take out every cite pattern from the report and make sure of existence + in-range line numbers
-  with the script in [`docs/scripts/verify-audit-cites.js`](scripts/verify-audit-cites.js).
+  with the script in [`project/docs/scripts/verify-audit-cites.js`](scripts/verify-audit-cites.js).
 - Spot-check ≥5 of the highest-severity cites by hand: open the line, make sure the code
   is the same as the finding's words. The example's P1-1 is the model — it names
-  `worker-isolation.ts:622` *and* says just what that line does
+  `worker-isolation.ts:622` *and* says just what that line does at the pinned commit
   (`validateSandboxWrite` only).
 - Cross-reference the commit hash in the header against `git rev-parse HEAD`.
 - Run the regression suite that covers any "resolved" findings you point to
-  (`cd plugins/cool-workflow && npm test`) so "this was fixed" claims keep being true.
+  (`cd plugins/cool-workflow && npm run test:gate`; `npm test` is only a sample) so "this was fixed" claims keep being true.
 
 ---
 
@@ -177,7 +177,7 @@ Use again the structure of
 ## What CW enforces vs. attests   (the enforcement-boundary disclaimer — REQUIRED)
 ## Recommended changes    (priority order)
 ## Verification log       (table: risk | classification | evidence (file:line) | notes)
-## Reproduce              (checkout commit, run verify script, run npm test)
+## Reproduce              (checkout commit, run verify script, run the full tests)
 ```
 
 **What cite-grounding every finding has to have:**

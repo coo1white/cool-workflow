@@ -36,7 +36,7 @@
 - **Subject:** CW's own control-plane architecture — is it sound against its stated
   positioning (an *auditable control plane that delegates execution and never executes
   models*; see AGENTS.md's
-  [Product Direction & Moat](../../../../../AGENTS.md#product-direction--moat))?
+  [Product Direction & Moat](../../docs/ARCHITECTURE_PLAN.md#product-direction--moat))?
 - **Stated invariants under test:** durable/auditable state; evidence-gated commit;
   fail-closed delegation; deterministic replay; "CW enforces write acceptance, the host
   enforces OS isolation"; "CW is not an auth server, the trust boundary is the OS user".
@@ -167,7 +167,7 @@ These were P1/P2 in `docs/audits/architecture-review-verdict.md` / `-v0.1.39.md`
 ## Non-issues (correctly classed within the local-first, OS-user model)
 
 - **Unauthenticated MCP/CLI** — by design; the trust boundary is the OS user
-  (AGENTS.md's [Product Direction & Moat](../../../../../AGENTS.md#product-direction--moat)). CW is
+  (AGENTS.md's [Product Direction & Moat](../../docs/ARCHITECTURE_PLAN.md#product-direction--moat)). CW is
   not an auth server.
 - **No model SDK / no API key in the control plane** — the red line. The `agent` backend
   spawns an external child argv-style (`shell:false`) and imports no model SDK.

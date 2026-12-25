@@ -5,6 +5,13 @@
 > Test machine: macOS 15, Apple M-series (ARM64), 8 cores  
 > Methodology: stub agent with configurable delay, `hyperfine`-style 2-run mean, k6 10s light workload (the k6 probe measured the Workbench, removed 2026-11-12)
 
+> **Old numbers.** Everything down to "Limitations" was measured in June and
+> July 2026, on versions that had `architecture-review-fast` (6 workers), a
+> `--concurrency` flag and a plan step of its own; batch 5 (2026-11-12) removed
+> all three. Today `scripts/bench/run.mjs` times one `cw -q` run of
+> `architecture-review` (14 workers): it prints the plan time as 0 and only
+> writes down `--conc`. The rows are kept as they were measured.
+
 ## Methodology
 
 All `node scripts/bench/...` commands on this page are run with cwd
@@ -24,7 +31,7 @@ A configurable stub agent (`scripts/bench/agent-stub.mjs`) that simulates LLM la
 
 ### Application
 
-`architecture-review-fast`: 4 phases × 6 tasks total.
+`architecture-review-fast` (removed 2026-11-12): 4 phases, 6 tasks in all.
 - Map (2 tasks, parallel mode), Assess (2 tasks, parallel mode), Verify (1), Verdict (1)
 - `autoWidth` = min(maxConcurrentAgents=4, tasks) = 2 for Map+Assess
 - Effective rounds: 4 (Map 1 + Assess 1 + Verify 1 + Verdict 1)
@@ -66,7 +73,7 @@ prints those two columns; the rows are kept as they were measured.
 ## Workflow Overhead Baseline
 
 The old rows above use long stub waits. Use the opt-in low-delay form below to
-look at the Track A path without model or network time:
+look at CW's own work without model or network time:
 
 ```text
 node scripts/bench/run.mjs --arch portable --agent codex --conc 4 --runs 5 \
@@ -75,7 +82,7 @@ node scripts/bench/run.mjs --arch portable --agent codex --conc 4 --runs 5 \
 
 `--delay-ms 0` is a real zero wait. Old calls keep their same defaults and one CSV line on
 stdout. The opt-in JSON report has one plan, drive, and total time for every
-run, plus the three medians.
+run, plus the three medians (the plan time is 0 since batch 5).
 
 On 2026-07-14, five clean temporary runs on Node 22 gave median plan 150ms,
 median cold drive 994ms, and median total 1140ms. Every run completed six
@@ -100,15 +107,9 @@ goal.
 
 ### Cold Path Proof
 
-Use `--trace-report` with the low-delay form to get per-round time and durable
-write facts. It is for the benchmark runner only. It does not change CW CLI or
-MCP work, CSV stdout, or the old JSON report.
-
-```text
-node scripts/bench/run.mjs --arch portable --agent codex --conc 4 --runs 5 \
-  --delay-ms 0 --json-report /tmp/cw-workflow-overhead.json \
-  --trace-report /tmp/cw-cold-path.json
-```
+The runner had a `--trace-report` flag then, with the time of each round and
+the durable writes. It was removed in batch 5; the runner skips the flag
+without a word and writes no trace.
 
 On 2026-07-14, five clean runs on Node 22 gave median plan 134ms, cold drive
 783ms, and total 921ms. The trace gave 269ms for agent wait, 108ms for report,
@@ -137,6 +138,8 @@ the product owner changes the execution or durable-state contract.
 
 ## Test Coverage
 
+As it was on 2026-06-28. `npm run test:coverage` prints today's numbers.
+
 | metric | value |
 |--------|-------|
 | smoke tests | 158 |
@@ -156,7 +159,8 @@ the product owner changes the execution or durable-state contract.
 The numbers above are wall-clock times, which move between runs. What
 CI holds is a set of exact counts that do not move:
 `scripts/bench/perf-counts.mjs` runs the journeys a person waits on (the
-cold commands, MCP `initialize`, and a 16-worker stub drive) under
+cold commands `version`, `help`, `report` and `check list`, and one whole
+`cw -q` run with 14 stub workers) under
 `scripts/bench/perf-count-hook.mjs`. It counts CW modules loaded,
 `state.json` reads, whole-state JSON round trips, fsyncs, renames and
 git processes. `test/perf-ratchet-smoke.mjs` fails when a count goes
@@ -164,9 +168,6 @@ above its ceiling in `scripts/bench/perf-ceilings.json`, and also when
 it goes below: a gain is locked by lowering the ceiling in the same
 diff (`node scripts/bench/perf-counts.mjs --update`, which never raises
 one). Counts, not milliseconds, so the check holds on any machine.
-Since 2026-09-26 a save builds `state.json`
-from kept parts and makes no whole-state round trip, so that count
-holds the loads only (the state-parts part).
 
 ## Reproducing
 

@@ -1,114 +1,70 @@
 # FAQ
 
-## Does CW Run The Model?
+## Does CW run the model?
 
-No. CW hands worker execution to an outside agent command or endpoint. It
-records and checks the files and metadata that come back, but it does not
-import a model SDK, hold an API key, or call a model API. See the
-[Mental Model](Mental-Model.md) for why this line is the point of CW, not a
-gap.
+No. It starts the agent you already have, as its own process, and checks what
+that agent writes. CW has no model inside it, holds no API key and calls no model
+API. The [Mental Model](Mental-Model.md) says why.
 
-## Do I Need An Agent To Try It?
+## Does CW upload my code?
 
-Not for the demo:
+CW does not. Your agent sends what it reads to its own vendor, as it does when
+you use it alone.
 
-```bash
-npx cool-workflow demo tamper
-```
+## Can I try it with no agent?
 
-You need an agent for live review workflows such as `architecture-review`.
+`cw check -- npm test` needs none: it runs the command and keeps a receipt.
+`cw -q` needs an agent. With none, the run stops `blocked`, exits 2, and says how
+to set one. It never acts as if the work was done.
 
-## What Happens If No Agent Is Configured?
+## How do I know my agent works with CW?
 
-CW returns a blocked result. It writes the state and a report you can use to
-work out what is missing, but it does not act as if the work was completed.
+Ask a question. If the agent is not there or not logged in, the run stops
+`parked`, and `Why:` gives the reason. Fix it, and the
+[User Guide](User-Guide.md) says how to go on.
 
-## How Do I Know My Agent Will Work With CW?
+## Can the agent change my files?
 
-Run `cw doctor --conformance`. It runs your agent one time on a small fixed
-task, the same way a real run does, and checks that it ends in time, exits 0,
-and writes a `result.md` CW can read. It makes one short model call. Plain
-`cw doctor` makes no model call; it only starts the agent's CLI with
-`--version`.
+CW is not a sandbox and does not stop it. The wrappers do what each agent allows:
+`-codex` starts Codex in its read-only sandbox. `-claude` lets Claude use only its
+reading tools without asking, but a tool your own Claude settings allow works too.
+`-gemini`, `-opencode`, `-deepseek` and `-copilot` start an agent that may use all
+its tools without asking, and `-muse` one that never asks. For those, work on a
+clean commit, or in a container. With any other agent, its own settings decide.
 
-## My Agent Is Behind A Proxy. What Do I Set?
+## My agent is behind a proxy. What do I set?
 
-Set `HTTPS_PROXY` (and `NODE_EXTRA_CA_CERTS` if your company has its own CA)
-as you would for the agent alone. From 0.3.3 CW passes the proxy and CA
-settings on to the agent. See [Operations](Operations.md).
+`HTTPS_PROXY`, and `NODE_EXTRA_CA_CERTS` if your company has its own CA, as you
+would for the agent alone. CW passes them on. See [Operations](Operations.md).
 
-## Where Did The Blackboard And The Multi-Agent Commands Go?
+## Where is my report?
 
-They were taken out in 0.3.1: the blackboard, the coordinator, topologies,
-candidates, eval, and the approve, comment, and handoff commands. The core
-path did not use them. Old runs with those fields still load. To get agents
-working together today, use a [workflow app](Workflow-Apps.md) with
-`parallel()` phases, and `cw ledger` to hand work between agents in two
-repos. See the [Roadmap](Roadmap.md).
+In the project you asked about: `.cw/runs/<run-id>/report.md`, and `report.html`
+next to it. `cw report --show` prints the last run's.
 
-## Where Is My Report?
+## What do the signatures prove?
 
-Reports live under the repo that was reviewed:
+By default there are none. With signing on, they prove who signed a finding and
+that it was not changed after that, never that it is true. See
+[Trust And Audit](Trust-And-Audit.md).
 
-```text
-<repo>/.cw/runs/<run-id>/report.md
-```
+## How do I use CW in a script?
 
-The same directory holds `state.json`, audit logs, telemetry, worker scopes,
-results, nodes, and commits.
+Pipe `cw -q`, or add `--json`, and check the exit code. See
+[In a script](Commands-or-API.md#in-a-script).
 
-## What Does The Cryptography Prove?
+## Can I move a run to another machine?
 
-It proves two things, when a public key is given: the record was not changed
-after it was written, and the signed usage came from the holder of that key.
-It does not prove the number that was first reported was true. A signer who
-lies can still sign a lie; CW can prove who signed it, and whether the saved
-record changed after that.
+You can send its report, as a bundle. You cannot go on with the run there. See
+[Recovery And Restore](Recovery-And-Restore.md).
 
-Read the full limit statement in
-`plugins/cool-workflow/docs/reference.md` ("Trust model") before you put weight on a green
-verdict. The Wiki summary is [Trust And Audit](Trust-And-Audit.md).
+## A page told me to type a command that CW does not know
 
-## Can A Local Writer Re-Chain A Whole Log?
+It is about an older CW. [Old commands](Commands-or-API.md#old-commands) says
+what to type now, and
+[Removed surfaces](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#removed-surfaces)
+has the whole list.
 
-Yes, and the trust model says so openly. The local hash chain catches part
-edits, damage, removal, and unchained changes. But a writer who controls the
-whole local log can rewrite it and chain it again — unless there is an
-outside anchor or a second party. CW treats that as an honest ceiling, not a
-detail to hide.
-
-## Is The Architecture Review Read-Only?
-
-The documented `architecture-review` quickstart uses readonly worker
-profiles. Other workflow apps can ask for other sandbox profiles, such as
-`workspace-write`, and those requests are recorded in manifests and run
-state.
-
-## Which App Should I Start With?
-
-Use `architecture-review` for the documented full review, or
-`architecture-review-fast` when you want a shorter foreground pass. See
-[Workflow Apps](Workflow-Apps.md).
-
-## How Do I Script CW?
-
-Use `--json` or `--format json` on CLI commands where they exist. MCP tools
-offer the same runtime through `cw_*` JSON-RPC tools.
-
-See [Commands or API](Commands-or-API.md) and
-[MCP And Manifests](MCP-And-Manifests.md).
-
-## Can I Move A Run To Another Machine?
-
-Yes. Use `cw run export`, `cw run inspect-archive`, `cw run import`, and
-`cw run verify-import`. See [Recovery And Restore](Recovery-And-Restore.md).
-
-## Why Are There So Many Docs?
-
-CW treats man-page-style docs as part of the contract. A runtime feature
-should ship with its own doc and smoke test, so the deep material lives in
-`plugins/cool-workflow/docs/` instead of making the README do everything.
-
-## What Is The License?
+## What is the license?
 
 BSD-2-Clause.

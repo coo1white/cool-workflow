@@ -6,20 +6,22 @@ The architecture changes still planned for Cool Workflow, then the product
 direction ("Product Direction & Moat") and the build-memory facts ("Build
 memory"), moved here from `AGENTS.md`. `AGENTS.md` keeps the binding rules.
 
-## Current Base (batch 5, 2026-11-12)
+## Current Base (0.5.0)
 
-Batch 5 cut `src/` from 31,802 lines to under 10,000 (`scripts/size-check.mjs`
-holds the line). What is left is the core path: `cw -q` (plan, delegate,
-collect, evidence gate, one verifier-gated commit, report), `--resume`,
-`cw report` / `bundle` / `verify-bundle`, `cw check`, `cw demo tamper`,
-`cw doctor` / `fix`.
+Batch 5 (2026-11-12) cut `src/` from 31,802 lines to under 10,000; the next
+cuts (2026-11-13) took it under 5,000, and `scripts/size-check.mjs` holds that
+line. What is left is the core path: `cw -q` (plan, delegate, collect,
+evidence gate, one verifier-gated commit, report), `--resume`, `cw report` /
+`bundle` / `verify-bundle`, and `cw check` / `list` / `show`.
 
 - `core`, `shell`, `wiring` and `cli` are separate layers
   (`scripts/purity-gate.mjs`); the command table is `src/wiring/commands.ts`.
 - The MCP server, the CLI/MCP parity gate, the run registry and queue, the
   step verbs, sandbox profiles and worker isolation, the non-agent execution
   backends, state migrations, observability and cost, the trust-audit chain,
-  and every app but `architecture-review` were removed. The work map that
+  and every app but `architecture-review` were removed on 2026-11-12;
+  `cw doctor`, `cw fix`, `cw demo tamper` and native Windows support (use
+  WSL) went on 2026-11-13. The work map that
   was here (MCP process separation, archive restore, trust-audit batching,
   the parity proof) went with them; it is in git history.
 
@@ -41,7 +43,11 @@ collect, evidence gate, one verifier-gated commit, report), `--resume`,
 (The two sections below are kept word for word, as history. Where they name
 the registry, the audit chain, parity, the workbench, scheduling or
 replay, those were removed: on 2026-11-12, in batch 5 or with the frozen
-surfaces.)
+surfaces. So were the context profiles and `source-context`,
+`architecture-review-fast` and its script, `scripts/mcp-server.js`, the result
+cache, and `cw ledger` with its setup pages: a command named below may not be
+there. `AGENTS.md` was cut to one page on the same day, and no longer holds the
+decision filter or the "Current Work Direction" list.)
 
 ## Product Direction & Moat
 

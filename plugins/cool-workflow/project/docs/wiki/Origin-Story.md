@@ -29,15 +29,15 @@ So CW took the low-level habits, not a closed product:
 | keeping the outputs in order | task, result, and report files |
 | review and checking | verifier gates |
 | only good state is kept | the verifier-gated commit |
-| work that goes on later | the run queue and resumable runs |
-| working with any host | the CLI, MCP, and skills |
+| work that goes on later | resumable runs (`cw --resume`) |
+| working with any host | the CLI and skills |
 
 What CW keeps away from: being tied to one vendor, ideas that only hold on
 one host, runtime logic hidden in a skill or an adapter, and taking one
 prompt as the whole unit of work.
 
 Today CW works the same with Claude, Codex, Gemini, OpenCode, and any agent
-you give it as a command or an HTTP endpoint.
+you give it as a command.
 
 ## The argument: agents need FreeBSD
 
@@ -71,18 +71,21 @@ Why FreeBSD and not some other Unix? Four of its habits:
 2. **Jails.** A jailed process cannot see outside its walls. CW's sandbox
    profiles say what a worker may touch; from 0.3.3, CW can run each agent
    inside a real sandbox (`CW_AGENT_SANDBOX=srt`), where those limits are
-   put into force, not only written down.
+   put into force, not only written down. (Both were later taken out, in
+   0.4.7: today the walls are the agent host's own.)
 3. **Least surprise, and a fixed on-disk form.** Last year's run records
    must still load, check, and replay. CW treats its saved state like an
-   ABI: version numbers, migrations, and a test for old state.
+   ABI: version numbers, migrations, and a test for old state. (The
+   migrations were later taken out, in 0.4.7: a run made by an older CW is
+   refused.)
 4. **Release engineering as a feature.** A release goes out when the gate
    passes — build, tests, a review by a second agent, a signed verdict —
    not on a date.
 
 And, like FreeBSD's base with no X11 in it, CW keeps a written list of what
 it will never do: call a model itself, manage prompts, keep the truth in a
-hosted dashboard, or guess at success. The full list is in
-[Architecture Principles](Architecture-Principles.md).
+hosted dashboard, or guess at success. The full list is in the
+[Mental Model](Mental-Model.md#what-cw-will-not-do).
 
 The short form fits on a card:
 
@@ -93,7 +96,6 @@ Isolated workers. Verifier-gated commits. Docs as man pages.
 
 ## Related Pages
 
-- [Mental Model](Mental-Model.md) — the four commitments, and when CW is
-  worth it
-- [Architecture Principles](Architecture-Principles.md)
+- [Mental Model](Mental-Model.md) — the four ideas, and when CW is worth it
+- [Architecture](Architecture.md)
 - [Side Story](Side-Story.md) — how CW gets audited by agents

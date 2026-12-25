@@ -1,224 +1,64 @@
 # Operations
 
-*For day-to-day upkeep: local checks, agent configuration, restore, and
-release checks. Aimed at people running CW on real work.*
+Settings for the agent CW starts, and what CW keeps on your disk. Every flag is
+in the [reference](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#agents-and-wrappers).
 
-## Local Verification
+## Choose the agent once
 
-From `plugins/cool-workflow`:
-
-```bash
-npm run build
-npm test
-npm run release:check
-```
-
-`release:check` changes nothing — it only checks. It builds, type-checks,
-runs tests, and checks the canonical apps, golden-path behavior, CLI/MCP
-parity, manifest drift, and that all version numbers agree.
-
-Run focused checks:
+An agent flag such as `-claude` comes first, then `CW_AGENT_COMMAND`, then a
+saved file, then the first agent found on your `PATH`. To stop typing the flag:
 
 ```bash
-npm run golden-path
-npm run manifest:load-check
-npm run parity:check
-npm run gen:manifests -- --check
+export CW_AGENT_COMMAND=builtin:claude
 ```
 
-## Manifests
+or save it in `~/.local/state/cool-workflow/agent-config.json` (`CW_HOME` moves
+that folder):
 
-The source of truth is:
-
-```text
-plugins/cool-workflow/manifest/plugin.manifest.json
+```json
+{ "command": "builtin:claude", "timeoutMs": 1200000 }
 ```
 
-Regenerate vendor outputs:
+A file that is not valid JSON is passed over without a word.
+
+Use the `builtin:` name, not a bare `claude -p {{input}}`: Claude started that way
+gets the path of the task, not its text, and writes no result: the run parks. For an agent of your own,
+see [The agent contract](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#the-agent-contract-cw-agent1).
+
+## Time limit
+
+One agent may run for 10 minutes. Past that, CW kills it and parks the worker, with
+no second try. For a big project, give more, in milliseconds:
 
 ```bash
-npm run gen:manifests
+export CW_AGENT_TIMEOUT_MS=1200000    # or --agent-timeout-ms 1200000
 ```
 
-Check for drift:
+## Proxy, CA and keys
 
-```bash
-npm run gen:manifests -- --check
-```
+CW does not hand its whole environment to the agent. It passes on:
 
-Generated plugin manifests and MCP configs are adapters. They should not fork
-runtime behavior.
+- `PATH`, `HOME`, `USER`, `TERM` and `NO_COLOR`;
+- the folders an agent CLI may keep its login in: `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`;
+- the proxy settings `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (the
+  lowercase forms too) and `NODE_USE_ENV_PROXY`;
+- the CA settings `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `SSL_CERT_DIR`;
+- names that start with a vendor's name, such as `ANTHROPIC_`, `OPENAI_` or `AWS_`,
+  and `CW_`, but not `CW_CHECK_PRIVKEY`, the key that signs receipts. The shipped
+  wrappers keep the key that signs results from the agent too.
 
-For the vendor target list and MCP parity model, see
-[MCP And Manifests](MCP-And-Manifests.md).
+Anything else, such as `GITHUB_TOKEN` or `OPENROUTER_API_KEY`, does not reach the
+agent. If your agent needs it, log in with the agent's own login, or start it
+from a small script that sets it.
 
-## Agent Configuration
+## Disk
 
-CW delegates to the agent you configure. Common routes are:
+Every run stays in `.cw/runs/` in the project until you delete it. To drop one,
+delete its folder. CW does not add `.cw/` to your `.gitignore`.
 
-```bash
-CW_AGENT_COMMAND="claude -p {{input}}"
-CW_AGENT_COMMAND="codex exec {{input}}"
-CW_AGENT_ENDPOINT="https://example.internal/agent"
-```
+## Working on CW itself
 
-The bundled Claude wrapper used by the README quickstart is:
-
-```bash
---agent-command builtin:claude
-```
-
-Which model runs is your choice, not CW's. The model written into the record
-is what the outside agent reports back; CW does not overwrite it with an
-operator hint.
-
-Check that the agent you configured truly runs and keeps CW's agent
-contract (`cw-agent/1`) — this makes one short model call:
-
-```bash
-cw doctor --conformance
-```
-
-### Time limits
-
-| Setting | What it does |
-| --- | --- |
-| `CW_AGENT_TIMEOUT_MS` (or `--agent-timeout-ms`) | Most time one agent run may take; 600000 ms (10 minutes) by default. Past it, the agent and every process it started are stopped, and the worker parks on the first try (from 0.3.3). |
-| `CW_AGENT_IDLE_TIMEOUT_MS` | Opt-in (new in 0.3.3). Stops an agent that has written nothing, on stdout or stderr, for this long; the worker parks on the first try. Unset or `0` means off. Pick a value well above the longest quiet time your agent has — a model may think for minutes between two steps. |
-
-### Proxy and CA settings
-
-From 0.3.3, the agent gets these settings when you set them: `HTTP_PROXY`,
-`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (and the lowercase forms),
-`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, and every `CLAUDE_*`
-setting. Before, an agent behind a proxy was turned away (`403 Request not
-allowed`). Only the names, never the values, go into the audit record, as a
-proxy URL may have a password in it. `node`, `bun`, `shell`, and `container`
-tasks get them too, but only under a sandbox profile that lets the network
-through. For CW's own HTTP calls (an HTTP agent endpoint, the `remote` and
-`ci` backends), CW sets `NODE_USE_ENV_PROXY=1` when a proxy is set. Full
-rules: `plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man sandbox-profiles` was removed in batch 5).
-
-### Run the agent in a sandbox
-
-From 0.3.3 CW can run each agent inside Anthropic's sandbox runtime, `srt`
-(bubblewrap on Linux and WSL, Seatbelt on macOS). It is opt-in:
-
-```bash
-npm i -g @anthropic-ai/sandbox-runtime@0.0.81
-sudo apt-get install bubblewrap socat        # Linux and WSL only
-export CW_AGENT_SANDBOX=srt
-cw doctor                                    # shows an agent-sandbox row
-cw doctor --conformance                      # runs your agent through srt one time
-```
-
-Under `srt` the agent may write only to its own worker folder, the temp
-folder, the paths its profile names, and its own CLI's state folder; it may
-not read `~/.ssh`, `~/.aws`, `~/.gnupg`, and other secret folders; and it may
-reach only its vendor's API hosts (add more with `CW_AGENT_SANDBOX_HOSTS`, a
-comma list). If `srt` is missing, is a different version, or cannot start
-its sandbox, the agent is not run at all — never run without the sandbox it
-was asked to have. Full rules: `plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man sandbox-profiles` was removed in batch 5).
-
-## Restore And Recovery
-
-Export a run:
-
-```bash
-cw run export <run-id> --output run.cw-archive.json
-```
-
-Inspect before restoring:
-
-```bash
-cw run inspect-archive run.cw-archive.json
-```
-
-Restore:
-
-```bash
-cw run import run.cw-archive.json --target /path/to/target-repo
-cw run verify-import <run-id> --cwd /path/to/target-repo --strict
-```
-
-For stricter import behavior, set:
-
-```bash
-CW_REQUIRE_ARCHIVE_INTEGRITY=1
-```
-
-That refuses archives missing the top-level integrity block before any write.
-
-For the operator flow and failure modes, see
-[Recovery And Restore](Recovery-And-Restore.md).
-
-## Metrics And Cost
-
-```bash
-cw metrics show <run-id>     # one run
-cw metrics summary           # this repo's runs (add --scope home for every repo)
-```
-
-Every number is worked out from the run's own state — times from saved
-times, rates from saved results. There is no metrics database. A rate with
-no samples is `n/a`, never a made-up 0% or 100%. Token use is what the agent
-reported (and signed, where keys are set); if it reported nothing, it is
-`unreported`, never 0. CW puts no price on that use: cost is `unpriced`
-when use was reported and `unreported` when it was not. Full rules:
-`plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man observability-cost-accounting` was removed in batch 5).
-
-## Old Run State
-
-A run made by an older CW still loads. Check one before you put weight on
-it:
-
-```bash
-cw state check <run-id>                  # dry run: what migration it needs
-cw migration list                        # every known step from old to new
-cw migration check <run-id>              # can it be moved to this version?
-cw migration prove <run-id>              # move it there and back, and see nothing is lost
-```
-
-Nothing is written unless you say `--write`. State from a newer CW, or state
-CW cannot make sense of, is refused, never quietly loaded. Fields of the
-removed multi-agent family (`multiAgent`, `blackboard`, `candidates`) are kept
-as data. Full rules: `plugins/cool-workflow/docs/reference.md`, "Removed surfaces" and
-`plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man contract-migration-tooling` was removed in batch 5).
-
-## Release Flow
-
-First check the release machine. It takes a few seconds and runs no tests:
-
-```bash
-cd plugins/cool-workflow
-npm run release:doctor -- X.Y.Z
-```
-
-It reports every problem at once, each with the command that fixes it: an old
-or wrong branch, changed files, a reviewer command that is not there, a signing
-key that cannot be read, a private git email, `gh` not signed in, or a tag that
-is already there. Then cut the release:
-
-```bash
-npm run release -- X.Y.Z
-```
-
-`npm run release` runs the same checks first, then the gate, the independent
-review, the signed verdict, the tag, and the npm publish. The review step is
-given to your configured agent command or endpoint. Do not write the verdict
-file by hand.
-
-CI goes through the same flow (with a stub reviewer and no key) on every pull
-request that changes release tooling, with the npm that comes with Node 24 and
-with the newest npm, so a break shows up there and not in a real cut.
-
-## Operational Checklist
-
-Before treating a run as evidence:
-
-1. Confirm the report path is under the intended repo.
-2. Run `cw telemetry verify <run-id>` when telemetry exists.
-3. Run `cw audit verify <run-id>` for trust-audit integrity.
-4. If the run was restored, run `cw run verify-import <run-id> --strict`.
-5. Keep the original `.cw/runs/<run-id>/` directory or exported archive with the
-   report you share.
+The build, the tests and the release steps are in the reference:
+[Before a cut, and while you change CW](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#before-a-cut-and-while-you-change-cw)
+and [Release](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#release-operator-runbook).

@@ -25,7 +25,7 @@
 - **Repository:** `cool-workflow` (this repo), `plugins/cool-workflow/src/` is the kernel.
 - **Subject:** CW's own control-plane architecture — is it sound against its stated positioning (an *auditable
   control plane that delegates execution and never executes models*; see AGENTS.md's
-  [Product Direction & Moat](../../../../../AGENTS.md#product-direction--moat))?
+  [Product Direction & Moat](../../docs/ARCHITECTURE_PLAN.md#product-direction--moat))?
 - **Stated invariants under test:** durable/auditable state; deterministic replay; evidence-gated commit ("no
   silent pass"); fail-closed on corrupt/unverifiable input; "CW enforces write acceptance, the host enforces OS
   isolation"; "CW is not an auth server, the trust boundary is the OS user."
@@ -202,7 +202,7 @@ second, separate instance of the same drift class in the same module.)*
 ## Non-issues (correctly classed within the local-first, OS-user model)
 
 - **Unauthenticated MCP/CLI** — by design; the trust boundary is the OS user (AGENTS.md's
-  [Product Direction & Moat](../../../../../AGENTS.md#product-direction--moat)). CW is not an auth server.
+  [Product Direction & Moat](../../docs/ARCHITECTURE_PLAN.md#product-direction--moat)). CW is not an auth server.
 - **No model SDK / no API key in the control plane** — the red line, unchanged. The `agent` backend spawns an
   external child argv-style and imports no model SDK.
 - **Symlink escape past the lexical write boundary** — the v0.1.42 fix (realpath resolution) was not touched by

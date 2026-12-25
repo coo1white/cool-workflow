@@ -10,9 +10,9 @@ shipping patch releases on green CI).
 
 CW keeps the books for AI work. It never runs a model, never holds a key,
 never uploads code. An agent does the work; CW records each claim with the
-lines it rests on, signs nothing itself, verifies offline, and can replay
-a run. The aim: after AI does most of the work, people can still see it,
-check it, and stop it.
+lines it rests on, verifies offline, and can resume a run that stopped. It
+signs only a `cw check` receipt, with a key the user sets. The aim: after AI
+does most of the work, people can still see it, check it, and stop it.
 
 A change earns its place when it helps a user get, read, or check a
 receipt for agent work. Anything else is cut, not frozen.

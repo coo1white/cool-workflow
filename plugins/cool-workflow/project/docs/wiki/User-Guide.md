@@ -1,147 +1,79 @@
-# User Guide: your first ten minutes
+# User Guide
 
-This page comes from a real test. On 2026-09-02 an AI that had never seen
-Cool Workflow installed it, read only the README and `cw help`, and tried
-to get a report on a small sample project. It hit four things that would
-make a new user give up. All four were fixed the same day, and the same
-test was run again on the fixed build. This page tells you what to type,
-what you will see, and what to do when something stops.
+What a run tells you, and what to do when it stops. No CW yet? Do
+[Getting Started](Getting-Started.md) first: it is two commands to a report.
 
-## What you get
+## How a run ends
 
-CW puts your AI coding agent to work on one question about a project and
-saves the answer as a report where every claim points to a file and a
-line. The report is a file on your disk, not a chat you lose. In the test,
-the first report came back in under three minutes, said the sample "has no
-server and no API", and found two real bugs the tester had not seen.
+| Status | What it means | What to do |
+| --- | --- | --- |
+| `complete` | Every worker's result was accepted, and the answer's evidence held. | Read it: `cw report --show`. |
+| `blocked` | Most often: CW found no agent. | Go on with one: `cw --resume --run <run-id> -claude`. |
+| `parked` | A worker failed or was refused 3 times, or ran past its time limit. | Read the `Why:` line, fix the cause, then type the `Next:` line. |
 
-## The five commands that worked first time
-
-```bash
-cw                 # the short menu
-cw help            # every command and flag
-cw doctor          # checks node, git, your agent, and file write access
-cw demo tamper     # builds a signed record, breaks it three ways, catches all three
-cw app list        # the built-in apps and what each one needs
-```
-
-If you type a command wrong, CW tells you the near one:
-`Unknown command: doctr. Did you mean: doctor?`. If you forget the
-question, it prints the line to type.
-
-## Ask your first question
-
-Go into your project and type:
-
-```bash
-cw -q "How does the done command mark an item finished and where can it go wrong?" -claude
-```
-
-`-claude` says which agent does the work (`-codex`, `-gemini`, `-deepseek`
-and `-muse` work too, and `-grok`; `-copilot` and `-antigravity` are in beta). When it ends, CW opens the report in your browser by
-itself and prints the path plus one line for later:
+The report is written in every case. A `complete` run exits 0; the other two
+exit 2. A parked run looks like this:
 
 ```text
-✓ Report: /path/to/project/.cw/runs/<run-id>/report.md
-  ✓ Status: complete — 14/14 workers
-  ✓ Report opened. Again later: cw report --open
-  Try: cw report --show
+! Report: <project>/.cw/runs/<run-id>/report.md
+  ! Status: parked — 12/14 workers
+  Why: agent hop failed: verify:p0-p2-risks: failed (exit 1) (attempt 3/3)
+  Try: cw report --open
+  Next: cw --resume --run <run-id>
 ```
 
-A full run on a small project takes some minutes. The test's second run
-used 14 workers in four stages and took about eleven minutes. Since then
-the Map and Assess stages run at the same time, and two later runs on a
-real repository took 259 s and 233 s. For one focused question, add
-`--fast` (6 workers in place of 14).
+A resume keeps the work that was accepted: here it ran the last two workers, not
+all 14. Name the same agent on the resume line if you named one the first time.
 
-The report opens with a `## Answer` part: the final answer and the
-evidence it points to. The full results come after it.
+When an agent ran past its time limit, `Why:` says so. Give it more time with
+`--agent-timeout-ms` (the default is 10 minutes), then resume.
 
-## If you are not inside a project
+## When CW will not start
 
-CW now stops at once:
+CW says what is wrong, exits 1, and starts no run:
 
-```text
-cw: <path> is not a git project. Run cw inside a project, or pass --repo <path>.
-```
+| You see | Do this |
+| --- | --- |
+| `<path> is not a git project.` | Go into the project, or add `--repo <path>`. |
+| `<path> is missing: there is no such folder.` | Check the path after `--repo`. |
+| `Run not found: <run-id>` | CW looks in the current folder. Go into the project, or add `--repo <path>`. |
+| `Run <run-id> was made by an older cw` | Ask again: old runs cannot be read. The old folder is left as it is. |
+| `Run <run-id> was made by a newer cw` | Update: `npm install -g cool-workflow@latest`. |
+| `Unknown command: ...` or `Unknown flag: ...` | See `cw help`. If a page told you to type it, see [Old commands](Commands-or-API.md#old-commands). |
 
-Before the fix it said nothing and reviewed everything under the folder,
-including its own files, for three minutes. Now it refuses in well under a
-second and writes nothing.
+## How to read the report
 
-A `--repo` (or `-dir`) that names no folder is stopped in the same way:
+- **Answer** is the last worker's summary, with the lines it rests on. It is
+  not there when the run stopped early.
+- **Results** holds what each worker wrote, in full.
+- **Pending Tasks** names what is not done, and why.
+- **Telemetry** says `UNATTESTED` when no signature on the usage numbers could be
+  checked. That is what you get with no signing set up. It is not a fault in the
+  answer.
 
-```text
-cw: <path> is missing: there is no such folder. Pass --repo <path> to a project folder.
-Try: cw -q "<question>" -dir <project-folder>
-```
-
-Before, CW made that folder and ran in it.
-
-## If the run stops before the end
-
-A run can stop when one worker gives back a bad result. Two things are
-true now that were not before:
-
-- A worker whose result block is not closed gets a second and a third
-  try by itself, with the reason in its next input. One bad worker no
-  longer parks the whole run.
-- The resume command works as the help prints it. From inside the
-  project:
-
-```bash
-cw --resume --run <run-id>
-```
-
-From outside the project, add `--repo <path>`. The longer forms
-`cw quickstart <app> --resume --run <run-id>` and
-`cw run resume <run-id> --drive --repo <path>` do the same thing.
+For the answer, CW checks that each cited file and line exists. For the other
+results it checks only that evidence is cited. It never checks that the agent is
+right: open the lines that matter to you.
 
 ## What is in the run folder
 
-`.cw/runs/<run-id>/` holds only what the run made. On a normal run you
-see:
+Everything is under `.cw/` in your project:
 
 ```text
-state.json      where the run is now
-report.md       the report
-tasks/          one file per task
-results/        each worker's result with its evidence
-workers/        each worker's input, output and record
-dispatches/     who was sent what, when
-nodes/          checkpoints of the run's state
-audit/          the trust-audit chain
-commits/        state that passed the checks
-telemetry.json  the signed usage ledger
+.cw/runs/<run-id>/
+  report.md  report.html   the report
+  results/                 each accepted result
+  workers/                 each worker's input and output
+  state.json               where the run is now
+  telemetry.json           the usage ledger
+  commits/                 the record of the final check (not a git commit)
+.cw/receipts/              receipts from cw check
 ```
 
-Other directories (`feedback/`, a worker's `artifacts/` and `logs/`) exist only if a file
-was written into them. Before the fix a single run left 33 empty
-directories behind; the second test run left none.
-
-## Check your setup, in your words
-
-`cw doctor --onramp` prints three steps for a person using CW on their
-own project. It talks about release gates and surface guards only when
-you run it inside the Cool Workflow repo itself.
-
-From 0.3.3 (after this test), `cw doctor --conformance` also runs your agent
-one time on a small task and says if it keeps CW's agent contract — a good
-first check before a real question. It makes one short model call.
-
-## What the test could not show
-
-Be honest about limits. In the second test run no worker failed, so the
-"second try" path was proved by the test in the pull request, not by the
-walkthrough. And `cw --resume --run <run-id>` typed from outside the
-project without `--repo` says `Run not found`; the short help line does
-not yet say this.
+CW does not add `.cw/` to your `.gitignore`. Add it yourself if you do not want
+runs in git.
 
 ## Where to go next
 
-- [Getting Started](Getting-Started.md) for install and the 30-second proof.
-- [Recovery And Restore](Recovery-And-Restore.md) for resume, export and import.
-- [Trust And Audit](Trust-And-Audit.md) for what the checks prove.
-- The two receipts of the test runs are in the repo under
-  `plugins/cool-workflow/project/docs/audits/` (`four-fixes-receipt-2026-09-02.json`
-  and `run-folder-receipt-2026-09-02.json`), each bound to the commit it tested.
+- [Reference](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md): every flag, output and exit code.
+- [Trust And Audit](Trust-And-Audit.md): what a verified report proves.

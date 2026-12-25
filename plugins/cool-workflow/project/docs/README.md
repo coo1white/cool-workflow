@@ -44,8 +44,9 @@ import the layers under it, and never one over it.
         |
    src/cli/      argv -> one command, then print its text or JSON
         v
-   src/wiring/   the command table (commands.ts): every command, once, as
-                 data, with a lazy load of the shell module that does it
+   src/wiring/   the command table (commands.ts): every command but
+                 `help` (cli/ prints that), once, as data, with a lazy load
+                 of the shell module that does it
         v
    src/shell/    the work with the outside: files, the .cw/ run folder,
                  processes, git, agents, the clock
@@ -87,10 +88,14 @@ What happens on `cw -q "<question>" -claude`, the core path of
 3. The row's handler is in
    [`src/shell/commands/pipeline-cli.ts`](../../src/shell/commands/pipeline-cli.ts).
    It plans the run (`core/pipeline/plan.ts`, from
-   `apps/architecture-review/`), then drives it (`shell/drive.ts`): each
-   phase spawns the agent (`agent-config.ts`, `execution-backend/agent.ts`),
-   takes each `result.md` back through the accept gates (`worker.ts`), and
-   saves state (`run-store.ts`, `fs-atomic.ts`, `telemetry-ledger-io.ts`).
+   `apps/architecture-review/`), then drives it in rounds
+   (`shell/drive.ts`). A round starts one agent for each task that may run
+   now (`agent-config.ts`, `execution-backend/agent.ts`), waits for all of
+   them, takes each `result.md` back through the accept gates
+   (`worker.ts`), and saves state (`run-store.ts`, `fs-atomic.ts`,
+   `telemetry-ledger-io.ts`). With no retry there are three rounds: Map
+   and Assess together (12 agents; Assess is marked `overlapPrevious`),
+   then Verify, then Verdict.
 4. At the end it makes one verifier-gated commit (`commit.ts`, gated by
    `core/pipeline/commit-gate.ts`) and writes `.cw/runs/<id>/report.md`
    and `report.html` (`report.ts`).

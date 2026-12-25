@@ -1,150 +1,111 @@
 # Architecture
 
-*For readers who want to see how CW is put together inside. To use CW, you do
-not need this page — start at [Getting Started](Getting-Started.md).*
+*How CW works inside. You do not need this page to use CW: start at
+[Getting Started](Getting-Started.md).*
 
-CW is built like a small operating system: a base system plus userland apps.
-The runtime (the base system) owns the machinery for planning, dispatch,
-state, verification, and reporting. Workflow apps, model choice, and vendor
-wrappers live outside that core.
+CW is a small command-line program. It plans the work, starts your agent for each
+part, checks what comes back, and keeps every step as a plain file. The model runs
+in your agent's process, never in CW.
 
-```text
-workflow app -> runner -> dispatch -> isolated workers
-    -> results -> feedback -> verifier gate
-    -> commit/checkpoint -> report/trust audit
-```
+## One run, from question to report
 
-CW is a small TypeScript tool with **zero runtime dependencies**. It drives
-your agent over a repo — or any folder — in saved stages that you can replay,
-writing everything to disk as files you can open and read.
-
-<div align="center">
-<img src="https://raw.githubusercontent.com/coo1white/cool-workflow/main/plugins/cool-workflow/project/docs/assets/cw-pipeline.png" alt="The CW pipeline: ask, plan, dispatch (delegated to your agent), verify (evidence gate, fails closed), commit verified state, and a saved, cited, signed report — every step recorded as durable .cw/ JSON." width="100%">
-</div>
+This is `cw -q "<question>"` when nothing is refused:
 
 ```text
-ask simple → run simple → verify simple → resume simple
+plan      14 tasks in four phases, saved in state.json
+round 1   Map (6 workers) and Assess (6 workers), all 12 at the same time
+round 2   Verify (1 worker), which is given the 12 results
+round 3   Verdict (1 worker), which is given all 13
+commit    one, when the evidence of the Verdict holds
+report    report.md and report.html
 ```
 
-## Core Boundary
+And this is one worker:
 
-The runtime lives under `plugins/cool-workflow/src/`. It provides:
+```text
+input.md -> your agent -> result.md -> the gates -> results/<task>.md
+   ^                                      |
+   +------ refused: again, with why ------+    3 tries, then parked
+```
 
-| Area | Responsibility |
+- The agent runs in your project folder. Each worker also has a folder of its own
+  in the run, for its `input.md` and its `result.md`.
+- When one worker fails, the others in its round still finish and their results
+  are kept. The next phase does not start.
+- An agent that passes its time limit is killed, and its worker is parked with no
+  second try.
+- The results of a round are recorded in the order of the plan, not in the order
+  the agents ended.
+- The report is written in every case, also when the run stops.
+
+The plan is fixed. It is one file,
+[`workflow.js`](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/apps/architecture-review/workflow.js),
+and `cw -q` always runs it.
+
+## The gates
+
+A result is taken in only when all of this holds:
+
+| Which result | What must hold |
 | --- | --- |
-| `orchestrator` | Plans runs, loads workflows, records results, writes reports. |
-| `state` | Persists `.cw/runs/<id>/state.json` and migration entry points. |
-| `dispatch` and `worker-isolation` | Allocate worker scopes, manifests, and result paths. |
-| `verifier` and `commit` | Validate outputs and create verifier-gated checkpoints. |
-| `capability-registry` | Declares the CLI and MCP surfaces from one source. |
-| `run-registry` | Indexes, resumes, archives, exports, and imports runs. |
-| `telemetry` and `trust-audit` | Record usage attestations, hash chains, and decisions. |
+| Every one | `result.md` is a plain file in the worker's own folder. The last `cw:result` block in it is whole, valid JSON. |
+| Every one | A finding marked P0, P1 or P2 has evidence of its own. |
+| Every one | The files it cites are not mostly CW's own, under `.cw/`. |
+| Every one | A receipt it cites is whole, passed, and is for the code as it is now. |
+| Verify and Verdict | It cites evidence, such as `src/todo.js:2`. |
+| Verdict | Each file and line in its evidence list exists, and so does each line its findings cite in a file that is there. |
 
-The source tree itself (`plugins/cool-workflow/src/`, one folder per layer)
-is the best maintainer map when module ownership matters.
+A Map or Assess result with no finding of those three kinds may come with no
+evidence. Before the commit, the evidence of the Verdict is checked once more. If it no longer holds,
+the run stops `blocked` with no commit. No gate says that an answer is right: see
+[Trust And Audit](Trust-And-Audit.md). The full rules are in the reference, under
+[The gates](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#the-gates).
 
-## Delegation Boundary
+## What is on disk
 
-CW delegates worker execution to an external process or endpoint. The agent
-reads the worker input, writes `result.md`, and may report model and usage
-metadata. CW records the handle and validates the result envelope, but it does
-not import a model SDK or call a model API.
+A run is a folder, `.cw/runs/<run-id>/`, in the project you asked about. There is
+no database and no list of runs. `state.json` says where the run is now, and
+`cw --resume` goes on from it. `cw report` makes the report again from the saved
+files, so nothing is lost with a deleted `report.md`. The
+[User Guide](User-Guide.md#what-is-in-the-run-folder) names each file.
 
-That boundary is why model keys stay with the agent. It is also why telemetry
-verification proves *who reported the usage* and *that the record was not
-changed later* — it is not a direct measurement of model usage.
+## The line between CW and your agent
 
-## Execution Backends
+- CW starts the agent as a process of its own, with no shell, and gives it two
+  paths: the `input.md` to read and the `result.md` to write.
+- What comes back is data: that file, the exit code, and one line of JSON with
+  the model and the usage. The agent says these about itself, and CW does not
+  check that they are true.
+- CW is not a sandbox. What the agent may read, write or reach is for the agent's
+  own settings to say. See the [FAQ](FAQ.md#can-the-agent-change-my-files).
+- Code for one vendor is in a small wrapper script, never in the core. Any command
+  that keeps to
+  [the agent contract](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#the-agent-contract-cw-agent1)
+  can be the agent.
 
-Who runs a task is a driver you can change, behind one small contract. The
-kernel never learns which driver ran a task, and every driver gives back the
-same result and evidence shape:
+## The source
 
-| Backend | Runs the task |
+The code is in four folders under
+[`plugins/cool-workflow/src/`](https://github.com/coo1white/cool-workflow/tree/main/plugins/cool-workflow/src).
+Each may use the ones below it, never one above:
+
+| Folder | What it does |
 | --- | --- |
-| `agent` | Your agent: a command (`CW_AGENT_COMMAND`, `builtin:claude`, ...) or an HTTP endpoint (`CW_AGENT_ENDPOINT`). This is what `cw -q` and `--drive` use. |
-| `node`, `bun`, `shell` | A local process (the default for plain tasks is `node`). |
-| `container` | `docker run` or `podman run` (image from `--image` or `CW_CONTAINER_IMAGE`). |
-| `remote`, `ci` | A remote runner or a CI job, sent by HTTP and checked until it ends (`CW_REMOTE_ENDPOINT`, `CW_CI_ENDPOINT`). |
+| `cli/` | Reads what you typed and prints the result. |
+| `wiring/` | The table of commands. |
+| `shell/` | Files, git, processes, agents. |
+| `core/` | Decisions and data: what runs next, and if a result may be taken. |
 
-```bash
-cw backend list
-cw backend probe agent --json
-```
+A check in CI fails when an import goes the other way, or when `core/` starts to
+use files, processes or the clock in a new place. Two more limits: CW has no
+runtime dependencies, and `src/` may hold 5,000 lines at most.
 
-Each backend says, for each part of the sandbox profile (reads, writes,
-commands, network, env), whether it puts it into force, only records it,
-or cannot do it — and a backend that cannot keep a needed part **fails
-closed** in place of running without it. A backend that is not configured
-is refused, never made to look done. Full rules: `plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man execution-backends` was removed in batch 5)
-and `plugins/cool-workflow/docs/reference.md`, "Removed surfaces" (`cw man real-execution-backends` was removed in batch 5).
-
-## How A Run Goes
-
-```text
-workflow app -> input check -> tasks -> dispatch manifests
-  -> worker (your agent) writes result.md -> result check
-  -> verifier gate -> verifier-gated commit or checkpoint -> report.md
-```
-
-The drive loop (`cw -q`, `cw run <app> --drive`, `cw run resume <id>
---drive`) goes round this line for you: plan, send out, take in, check,
-commit. When a step fails, it tries again, then parks the worker and stops,
-with the state saved, so `cw --resume --run <run-id>` can go on from there.
-See `plugins/cool-workflow/docs/reference.md`, "Agents and wrappers".
-
-## State Layout
-
-A run is stored as plain files:
-
-```text
-<repo>/.cw/runs/<run-id>/
-  state.json
-  report.md
-  audit/events.jsonl
-  telemetry.json
-  workers/<worker-id>/
-  results/
-  nodes/
-  commits/
-```
-
-The per-run `state.json` is the source of truth. Everything else — registry
-indexes, summaries, reasoning views, reports — is a view worked out
-from it, and can be rebuilt from it.
-
-## CLI And MCP
-
-The CLI is for human speed. MCP tools are for machine context. Both route through
-shared capability entries, and declared JSON payloads are parity-checked.
-
-Examples:
-
-- `cw app list` and `cw_app_list`
-- `cw report --json` and `cw_report`
-- `cw run import` and `cw_run_import`
-- `cw telemetry verify` and `cw_telemetry_verify`
-
-For more on vendor manifests and MCP boot checks, see
-[MCP And Manifests](MCP-And-Manifests.md).
-
-## Failure Discipline
-
-When something is wrong, CW says no clearly instead of quietly working around
-it:
-
-- no agent configured -> blocked,
-- invalid result envelope -> rejected or parked,
-- corrupted archive -> refused or reported failed,
-- stale derived index -> reported stale,
-- unverifiable audit chain -> failed verification.
-
-stdout is kept for data only. Messages for humans and live agent traces go to
-stderr, and only when turned on.
+To change the code, start with
+[The layer stack](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/project/docs/README.md#the-layer-stack),
+which also goes through one command file by file.
 
 ## Related Pages
 
-- [Architecture Principles](Architecture-Principles.md)
-- [Workflow Apps](Workflow-Apps.md)
-- [Trust And Audit](Trust-And-Audit.md)
-- [Recovery And Restore](Recovery-And-Restore.md)
+- [Mental Model](Mental-Model.md): why CW is made this way.
+- [Repo Map](Repo-Map.md): what each folder in the repo is for.
+- [Recovery And Restore](Recovery-And-Restore.md): going on with a run.
