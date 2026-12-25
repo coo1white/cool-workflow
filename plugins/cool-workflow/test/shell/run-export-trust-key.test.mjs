@@ -59,6 +59,12 @@ process.env.CW_AGENT_ATTEST_PUBKEY = path.join(work, "no-such.pem");
 assert.deepEqual(codes(verifyReportBundle(plain)), ["trust-key-unreadable"], "the environment key too");
 delete process.env.CW_AGENT_ATTEST_PUBKEY;
 
+const spaced = path.join(work, "spaced.pub");
+fs.writeFileSync(spaced, `\n  ${pem}`);
+assert.equal(verifyReportBundle(withKey, { pubkey: spaced }).signaturesReverified, 1, "white space before the key in its file is no fault");
+fs.writeFileSync(spaced, " \n");
+assert.deepEqual(codes(verifyReportBundle(withKey, { pubkey: spaced })), ["trust-key-unreadable"], "a file with white space only is no key");
+
 // The key inside the bundle: broken text fails, and a path is never followed.
 const withEmbedded = (publicKeyPem) => {
   const bundle = JSON.parse(fs.readFileSync(withKey, "utf8"));

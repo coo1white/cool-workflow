@@ -107,7 +107,7 @@ export function resolveTrustPublicKey(value: string | undefined): string | undef
   if (trimmed.includes("BEGIN") && trimmed.includes("KEY")) return trimmed;
   try {
     const fs = process.getBuiltinModule("node:fs");
-    if (fs.existsSync(trimmed)) return fs.readFileSync(trimmed, "utf8");
+    if (fs.existsSync(trimmed)) return fs.readFileSync(trimmed, "utf8").trim();
   } catch {
     /* fall through to undefined */
   }

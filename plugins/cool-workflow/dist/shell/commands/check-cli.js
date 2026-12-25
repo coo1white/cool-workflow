@@ -1,7 +1,8 @@
 // shell/commands/check-cli.ts — `cw check -- <command>`, `check list`, `check show <id>` (docs/reference.md, "Check: cw check").
 import * as os from "node:os";
 import * as path from "node:path";
-import { judgeReceipt, receiptOutcome } from "../../core/trust/receipt.js";
+import { judgeReceipt, receiptIntact, receiptOutcome } from "../../core/trust/receipt.js";
+import { messageOf } from "../../core/util/cli-args.js";
 import { repoFolder } from "../fs-atomic.js";
 import { checkPublicKey, judgeStoredReceipt, listReceipts, loadReceipt, readCodeState, runCheck, saveReceipt } from "../receipt-io.js";
 import { green, red, yellow } from "../term.js";
@@ -12,7 +13,18 @@ export async function checkRunCli(positionals, options) {
     const repo = repoFolder(options);
     const tee = Boolean(options.tee);
     const receipt = await runCheck(positionals, { repo, tee, echo: !tee && !options.quiet && Boolean(process.stderr.isTTY) });
-    const file = saveReceipt(repo, receipt);
+    // --tee: the command's own exit code comes back unchanged (a signal: 128+n).
+    const own = receipt.exitCode ?? (receipt.signal ? 128 + (os.constants.signals[receipt.signal] || 0) : 1);
+    let file;
+    try {
+        file = saveReceipt(repo, receipt);
+    }
+    catch (error) {
+        if (!tee)
+            throw error;
+        process.stderr.write(`cw: no receipt was kept: ${messageOf(error)}\n`);
+        return { exitCode: own };
+    }
     const verdict = judgeReceipt(receipt.id, receipt, readCodeState(repo), checkPublicKey());
     const passed = receipt.exitCode === 0;
     const result = {
@@ -34,11 +46,8 @@ export async function checkRunCli(positionals, options) {
     };
     if (!tee)
         return { json: result, exitCode: passed ? undefined : 1 };
-    // --tee: stdout held the command's own output, so the receipt line goes to
-    // stderr and the command's exit code comes back unchanged (a signal: 128+n).
-    process.stderr.write(`${formatCheckRun(result)}\n`);
-    const signalled = receipt.signal ? 128 + (os.constants.signals[receipt.signal] || 0) : 1;
-    return { exitCode: receipt.exitCode ?? signalled };
+    process.stderr.write(`${formatCheckRun(result)}\n`); // stdout held the command's own output
+    return { exitCode: own };
 }
 /** The one TTY line for `cw check` (piped output stays JSON). */
 export function formatCheckRun(json) {
@@ -74,9 +83,9 @@ export function checkShowCli(id, options) {
 export function formatCheckShow(json) {
     const r = json;
     const lines = [`${r.usable ? green("✓") : red("✗")} ${r.reason}`];
-    if (r.receipt && Array.isArray(r.receipt.argv)) {
+    if (receiptIntact(r.receipt)) {
         lines.push(`  command: ${r.receipt.argv.join(" ")}`, `  folder:  ${path.basename(String(r.receipt.cwd))}`, `  ran:     ${r.receipt.startedAt} to ${r.receipt.endedAt}`, `  signed:  ${r.receipt.signature ? "yes (ed25519)" : "no"}`);
-        if (r.receipt.stdout?.tail)
+        if (r.receipt.stdout.tail)
             lines.push("  last output:", ...r.receipt.stdout.tail.split("\n").slice(-5).map((l) => `    ${l}`));
     }
     lines.push(r.usable ? `  Cite it in a result's evidence as: ${r.cite}` : `  Next: ${r.next}`);

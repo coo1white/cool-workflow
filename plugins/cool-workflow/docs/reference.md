@@ -306,20 +306,29 @@ cw check show <receipt-id>        one receipt, and the next step
 
 `cw check -- npm test` runs `npm test` in the repo folder (`--repo PATH`,
 default the current folder), with no shell. The words after `--` are the
-program and its arguments, as given. On a terminal its output is shown on
-stderr as it runs (`--quiet` hides it), then one line:
+program and its arguments, as given; it gets no stdin. On a terminal its
+output is shown on stderr as it runs (`--quiet` hides it), then one line on
+stdout:
 
 ```text
 ✓ passed: npm test (exit 0 at 1a2b3c4) — receipt rc-0123456789abcdef. Cite it as receipt:rc-0123456789abcdef. Next: cw check show rc-0123456789abcdef
 ✗ failed: npm test (exit 1 at 1a2b3c4) — receipt rc-0123456789abcdef records it. Fix the failure, then run: cw check -- npm test
+! passed: npm test (exit 0 at 1a2b3c4), but receipt rc-0123456789abcdef cannot be cited: <why>. Next: <command>
 ```
+
+`+ changes` after the commit means there were uncommitted changes. The `!`
+line means the command passed, but a result cannot cite the receipt, for one
+because the command itself changed a file. `cw check` still exits 0.
 
 Piped, or with `--json`, it prints one JSON object: `schemaVersion`, `ok`,
 `id`, `cite`, `path`, `argv`, `exitCode`, `signal`, `gitHead`, `dirty`,
-`signed`, `usable`, `code`, `reason`, `next`.
+`signed`, `usable`, `code`, `reason`, `next`. `ok` says the command passed;
+`usable` says the receipt can be cited now, and `code` why not.
 
 - A command that does not exit 0 makes `cw check` exit 1. The receipt of
   the failure is still kept.
+- Run the check in the folder the run reviews, not in a subfolder: a run
+  finds only the receipts in its own repo folder.
 - A program that is not on `PATH` is an error and leaves no receipt.
 - A `--repo` folder that is missing, or is a file, is refused: exit 1. So
   it is by `list` and `show`: a wrong path does not read as a folder with no
@@ -333,11 +342,15 @@ Piped, or with `--json`, it prints one JSON object: `schemaVersion`, `ok`,
   1 when the receipt cannot be cited now.
 - `list` and `show` are words of `cw check`. To run a program named
   `list`, give its path: `cw check -- ./list`.
-- `--tee` passes the command through as if CW were not there: its
+- `--tee` passes the command's output and exit code through: its
   stdout goes to stdout and its stderr to stderr as it runs, and `cw check`
   exits with the command's own exit code (128 + the signal number when a
   signal ended it). The one receipt line goes to stderr; no JSON is
-  printed.
+  printed. The command still gets no stdin and sees a pipe, not a
+  terminal. One that cannot start exits 1, not 127. When the receipt
+  cannot be saved (a read-only folder, a full disk), that line says so and the
+  exit code is still the command's.
+- A check stopped with Ctrl-C leaves no receipt.
 
 ### Test runs in Claude Code
 
@@ -350,9 +363,12 @@ and exit code, plus the receipt line.
 - Changed: one simple command that starts with `npm test`, `npm run
   test…`, `pnpm`/`yarn`/`bun` `test` or `run test…`, `npx vitest`, `npx
   jest`, `pytest`, `go test`, `cargo test` or `make test`.
-- Not changed: anything with a pipe, `&`, `;`, a redirect, `(`, a
-  backtick, `$` or a backslash; any other command; and when `cw` is not on
-  `PATH`.
+- Not changed: anything with a pipe, `&`, `;`, a redirect, `(` or `)`, a
+  backtick, `$`, a backslash or a second line; any other command; and when
+  `cw` is not on `PATH`. So `npm t`, `pnpm test:unit`, `python -m pytest`
+  and `CI=1 npm test` get no receipt by themselves. Run such a command as
+  `cw check --tee -- <command>`. To set a variable for it, use `env`:
+  `cw check --tee -- env CI=1 npm test`.
 - The hook decides no permission. Claude Code checks its permission rules
   against the changed command, so a rule for `npm test` alone no longer
   covers it; allow `cw check --tee -- npm test` too to skip the prompt.
@@ -363,17 +379,36 @@ and exit code, plus the receipt line.
 A receipt is written once and never changed: `.cw/receipts/<id>.json`.
 It holds `kind` (`check-receipt`), `schemaVersion` 1, `argv`, `cwd`,
 `gitHead` (HEAD when the command started; null outside git), `dirty`,
-`treeDigest` (sha256 over the uncommitted diff and the untracked files
-that are not ignored, leaving out `.cw/`), `exitCode` (null when a signal
+`treeDigest` (sha256 over what is not committed), `exitCode` (null when a signal
 ended it), `signal`, `startedAt`, `endedAt`, `stdout` and `stderr` (each a
 `sha256`, a `bytes` count and a `tail` of the last 20 lines, at most 2000
 characters), `cwVersion`, `digest` (`sha256:` over the key-sorted JSON of
-every field but `id`, `digest` and `signature`), and `id` (`rc-` and the
-first 16 hex of the digest).
+every field but `id`, `digest` and `signature`, keys sorted at each level,
+no spaces, UTF-8), and `id` (`rc-` and the first 16 hex of the digest).
+Before the first commit `gitHead` and `treeDigest` are null too.
+`treeDigest` is also null when CW could not read the changes.
+
+`treeDigest` covers the whole repo, also when `cw check` runs in a
+subfolder: the uncommitted diff (of the files themselves, never of a
+`textconv` view) and each new file that git does not ignore, with whether it
+is a program or a link. Every `.cw/`
+is left out. A git repo inside the project (a clone, a `git worktree`, a
+submodule with changes, also one set to `ignore`) goes in with its own HEAD
+and changes, so work done there makes the receipt stale. Where an agent
+works in a worktree inside the project, such as `.claude/worktrees/`, have
+git ignore that folder (`.gitignore` or `.git/info/exclude`). Where the
+check itself writes files into a submodule, have the submodule ignore them,
+or its receipt is stale at once
+(`git -C <submodule> rev-parse --git-path info/exclude` names the file).
+A submodule copied with `cp -r` cannot be read, from the project or from
+inside the copy, since git still takes the first folder for its files:
+ignore or remove the copy. The same holds where `core.worktree` or
+`GIT_WORK_TREE` names another folder.
 
 When `CW_CHECK_PRIVKEY` names an ed25519 private key (PEM text or a file),
-the receipt also has `signature`, over the digest.
-CW never hands that key to an agent.
+the receipt also has `signature`: `algorithm` (`ed25519`) and `value`
+(base64). It signs the text of `digest`, with the `sha256:` in front.
+CW never hands that key to an agent, nor to the command it checks.
 
 What an unsigned receipt proves: the file was not changed after it was
 written. It does not prove CW wrote it, since anyone can work out a
@@ -382,37 +417,71 @@ them. It does not catch an agent that writes a whole false receipt into
 `.cw/receipts/`. To shut that out, keep a key the agent cannot read: set
 `CW_CHECK_PRIVKEY` when you run `cw check`, and `CW_CHECK_PUBKEY` for the
 runs that cite receipts. An unsigned or wrongly signed receipt is then
-refused (`receipt-unsigned`). Keeping the agent out of `.cw/receipts/` is
-the job of the host's sandbox.
+refused (`receipt-unsigned`), and so is every receipt when the key itself
+cannot be read. Keeping the agent out of `.cw/receipts/` is the job of the
+host's sandbox.
+
+CW reads the code through git, so a receipt is only as good as the repo's
+`.git` folder. To read it, CW runs no fsmonitor program, git hook, external
+diff or textconv that the repo's config names. A `filter.<name>.clean` or
+`process` program still runs, as Git LFS needs it, and in a partial clone
+git may fetch a missing object: do not run `cw check` in a folder whose
+`.git/config` you do not trust, just as you would not run `git status`
+there. A file marked `assume-unchanged` or `skip-worktree` is
+one git does not look at, so a change to it is not seen. The same holds for a
+change git takes out before it compares, such as line ends under `text=auto`.
+In a folder with its own `.git`, `GIT_DIR`, `GIT_WORK_TREE` and
+`GIT_INDEX_FILE` from outside (a git hook sets them) are not used.
 
 ### Citing a receipt
 
 A result cites a receipt as evidence: `receipt:<id>`, at the top of the
-result or inside one finding. When the result is taken in, and again at the
-commit, CW checks each cited receipt against the code as it is now. It
-refuses unless all of these hold, in this order:
+result or inside one finding. When the result is taken in, CW checks each
+cited receipt against the code as it is now. At the commit it checks those
+of the verdict again. It refuses unless all of these hold, in this order:
 
 ```text
 receipt-not-found  no .cw/receipts/<id>.json        Next: cw check list
-receipt-tampered   digest or id do not match        Next: cw check list
+receipt-tampered   digest or id do not match, or
+                   the file is not a receipt        Next: cw check list
 receipt-unsigned   CW_CHECK_PUBKEY is set and the
                    signature is missing or wrong    Next: cw check -- <command>
-receipt-failed     exit code is not 0               Next: cw check -- <command>
-receipt-no-git     made outside git with a commit   Next: git add -A && git commit -m "save work" && cw check -- <command>
+receipt-failed     exit code is not 0, or a
+                   signal ended the command         Next: cw check -- <command>
+receipt-no-git     made outside git, or before
+                   the first commit                 Next: git add -A && git commit -m "save work" && cw check -- <command>
 receipt-stale      HEAD or the uncommitted files
-                   differ from now, or CW could not
-                   read the uncommitted changes     Next: cw check -- <command>
+                   differ from now                  Next: cw check -- <command>
+                   or CW cannot read the
+                   uncommitted changes              Next: git status --short --untracked-files=all
 ```
+
+CW cannot read the uncommitted changes when a new folder is a git repo with
+no commit in it, when it has no right to read a new file, or when a new
+file's name is not UTF-8. No receipt can be cited until you commit, ignore or
+move it. Then run the check again.
 
 The message gives the reason and one next command, for example:
 `Task verdict:x cites a receipt CW cannot accept: the code changed since
 receipt rc-… was made (it ran at 1a2b3c4, now 5d6e7f8). Next: cw check --
-npm test`. At the commit the code is `commit-verifier-receipt-refused`.
+npm test`. `cw check show <id> --json` gives the code.
+
+When the commit refuses a receipt, the run stops `blocked`, exit 2, and the
+reason starts `final commit refused:`. A new receipt does not help then,
+since the verdict still cites the old one. Put the code back as it was and
+[resume the run](#resume-a-run), or ask again.
+
+Two of the next commands need one thing first. Outside git, run `git init`
+before the `receipt-no-git` one. For `receipt-unsigned`, run the check
+yourself with `CW_CHECK_PRIVKEY` set: the agent has no key, so each receipt
+it makes is refused.
 
 An accepted receipt is copied into the run
-(`.cw/runs/<run-id>/receipts/<id>.json`). The report's evidence line then
+(`.cw/runs/<run-id>/receipts/<id>.json`). The report lists it under
+`## Check Receipts`, and where the verdict cites it the evidence line
 reads `receipt:<id> — verified by receipt <id> (exit 0 at <sha>):
-<command>`, and `cw report bundle` takes the receipt along.
+<command>`. `cw report bundle` takes the receipt along. The run's copy
+counts when the one in `.cw/receipts/` is gone.
 
 ## The gates
 
