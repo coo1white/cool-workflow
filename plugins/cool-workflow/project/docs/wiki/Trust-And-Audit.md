@@ -24,7 +24,7 @@ its `trust:` line before you look at the green marks.
 match each other. To get `trust: signed` you make a key pair and run your agent
 through the signing wrapper:
 [Turn signing on](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#turn-signing-on).
-The wrapper signs with your **ed25519** key. CW holds no private key and only
+The wrapper signs with your **ed25519** key. CW does not hold that key and only
 checks.
 
 What `verify-bundle` says when someone changes a finding in the file:
@@ -33,16 +33,17 @@ What `verify-bundle` says when someone changes a finding in the file:
 | --- | --- | --- |
 | Changed it, and nothing else | fails | fails |
 | Changed it, and made every digest again | **passes** | fails |
-| Also took out that finding's signature | (there is none) | **passes**, but the count drops: `13/13`, not `14/14` |
+| Also took out that finding's signature | (there is none) | **passes**, and the count can still say `14/14` |
 | Also took out every signature | (there are none) | fails |
 
 The **Answer** at the top of the report is a copy, and no signature covers it: a
 change there alone passes, signed or not. The signed text is further down, in the
 report's Results, under `### verdict:synthesis`.
 
-So for a file that matters: sign it, send the public key by another way than the
-file, and tell the reader how many signatures to expect. Without `--pubkey`, CW
-uses the key inside the file, and a forger can put their own there.
+So for a file that matters: sign it, and send the public key by another way than
+the file. Without `--pubkey`, CW uses the key inside the file, and a forger can
+put their own there. To be sure of one finding, look in the file's
+`telemetry.json`: its task must have exactly one signed record.
 
 ## What a green check does not prove
 
@@ -62,7 +63,8 @@ uses the key inside the file, and a forger can put their own there.
 how it ended. It is unsigned by default too: it catches an agent that says "the
 tests pass" and never ran them, but not one that writes a whole false receipt.
 Set `CW_CHECK_PRIVKEY` for `cw check` and `CW_CHECK_PUBKEY` for the runs that cite
-receipts, and an unsigned one is refused. See
+receipts, and an unsigned one is refused. Set the first one for `cw check` only,
+never for `cw -q`: an agent runs as you and could find it. See
 [The receipt file](https://github.com/coo1white/cool-workflow/blob/main/plugins/cool-workflow/docs/reference.md#the-receipt-file).
 
 The full statement is the

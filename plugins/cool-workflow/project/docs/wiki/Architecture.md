@@ -50,7 +50,7 @@ A result is taken in only when all of this holds:
 | --- | --- |
 | Every one | `result.md` is a plain file in the worker's own folder. The last `cw:result` block in it is whole, valid JSON. |
 | Every one | A finding marked P0, P1 or P2 has evidence of its own. |
-| Every one | The files it cites are not mostly CW's own, under `.cw/`. |
+| Every one | It does not cite two or more of CW's own files under `.cw/` that make up half or more of its files. |
 | Every one | A receipt it cites is whole, passed, and is for the code as it is now. |
 | Verify and Verdict | It cites evidence, such as `src/todo.js:2`. |
 | Verdict | Each file and line in its evidence list exists, and so does each line its findings cite in a file that is there. |

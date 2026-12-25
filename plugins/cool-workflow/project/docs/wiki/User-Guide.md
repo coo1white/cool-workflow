@@ -48,8 +48,8 @@ CW says what is wrong, exits 1, and starts no run:
 - **Results** holds what each worker wrote, in full.
 - **Pending Tasks** names what is not done, and why.
 - **Telemetry** says `UNATTESTED` when no signature on the usage numbers could be
-  checked. That is what you get with no signing set up. It is not a fault in the
-  answer.
+  checked, or `absent` when the agent reports no usage. That is what you get with
+  no signing set up. It is not a fault in the answer.
 
 For the answer, CW checks that each cited file and line exists. For the other
 results it checks only that evidence is cited. It never checks that the agent is

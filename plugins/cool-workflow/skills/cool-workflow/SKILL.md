@@ -9,11 +9,11 @@ description: >-
 # Cool Workflow
 
 Cool Workflow (CW) keeps the books for AI work. An outside agent CLI does the
-work; CW records each claim with the lines it rests on, refuses a verdict that
-cites no evidence or a file or line that does not exist, commits the run, and
-writes a report that anyone can check offline.
+work; CW records each claim with the lines it rests on, refuses a verdict whose
+evidence list is empty or names a file or line that does not exist, commits the
+run, and writes a report that anyone can check offline.
 
-**CW never runs a model, never holds a key, and never uploads code.** The
+**CW never runs a model, never holds an agent's key, and never uploads code.** The
 agent host still enforces OS, process and network limits.
 
 ## When To Use

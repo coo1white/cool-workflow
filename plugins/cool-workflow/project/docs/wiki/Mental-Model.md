@@ -37,7 +37,8 @@ you may open it and look at the wiring: that is why CW is open source.
    should not be the same.
 2. **No evidence, no commit.** "Done" is not enough. The final answer must cite
    evidence, and each file and line in that list must exist, or the run does not
-   end `complete`. CW does not make up a reason in its place.
+   end `complete` (a path with a space is looked up only when a line follows it).
+   CW does not make up a reason in its place.
 3. **Everything is a file.** A run is plain JSON and Markdown on your own disk.
    You can read it, compare it with another run, go on with it, or hand it to
    someone who checks it offline.
@@ -46,7 +47,7 @@ you may open it and look at the wiring: that is why CW is open source.
 
 ## What CW will not do
 
-- Run a model, or hold your keys.
+- Run a model, or hold an agent's key.
 - Keep the truth in a hosted dashboard. The files on your disk are the record.
 - Act as if a step went well. When something is missing or wrong, it stops and
   says so.
