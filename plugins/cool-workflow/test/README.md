@@ -72,6 +72,7 @@ file names its users in its header.
 | `cw.mjs` | `cw(args, { cwd, env, timeout })`: `node dist/cli.js`, no shell, killed after 120 s |
 | `stub-agent.mjs` | `writeStubAgent(file, { summary, model, usage, countFile })` |
 | `env.mjs` | `clearAgentEnv({ also, noAutoAgent })` |
+| `run-bundle.mjs` | `signedRun(dir, { id, tasks })`, `forge(from, to, edit, { reseal })`: a signed run folder and forged bundles of it |
 
 `helpers/helpers.test.mjs` tests them. The folder mirrors no `src/` folder and
 holds no `*-smoke.mjs`; `test-layout-smoke.mjs` keeps it so.

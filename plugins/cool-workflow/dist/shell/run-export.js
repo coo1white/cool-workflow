@@ -3,7 +3,9 @@
 // the signatures, and that report.md embeds each signed result.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createPublicKey } from "node:crypto";
 import { sha256, sha256Bytes } from "../core/hash.js";
+import { messageOf } from "../core/util/cli-args.js";
 import { CURRENT_COOL_WORKFLOW_VERSION } from "../core/version.js";
 import { assertSafeRunId, isContainedPath, safeFileName, writeJson } from "./fs-atomic.js";
 import { resolveTrustPublicKey, verifyTelemetrySignatures } from "../core/trust/telemetry-attestation.js";
@@ -50,7 +52,10 @@ export function exportRun(run, outputPath, options = {}) {
         return { relativePath, role: roleOf(relativePath), contentBase64: bytes.toString("base64"), sha256: sha256Bytes(bytes), sizeBytes: bytes.length };
     })
         .sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1));
-    const publicKeyPem = resolveTrustPublicKey(options.trustPublicKey);
+    const named = options.trustPublicKey === undefined ? undefined : resolveTrustPublicKey(String(options.trustPublicKey)) ?? "";
+    const publicKeyPem = keyPem(named);
+    if (named !== undefined && !publicKeyPem)
+        throw new Error(`No bundle was written: --with-trust-key (or CW_AGENT_ATTEST_PUBKEY) names ${holdsPrivateKey(named) ? "a PRIVATE key, which must never leave your machine" : "no key CW can read"}. Give the path of the public half, in PEM form.`);
     const bundle = {
         schemaVersion: BUNDLE_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
@@ -75,6 +80,21 @@ function reportSectionEmbedsResult(reportMd, taskId, expected) {
     }
     return false;
 }
+// The label has a bound: with `*`, a bundle's key text of many "BEGIN " takes hours.
+const holdsPrivateKey = (value) => typeof value === "string" && /BEGIN [A-Z ]{0,40}PRIVATE KEY/.test(value);
+/** One spelling per public key (SPKI PEM, written out again, so nothing else
+ *  in the text goes along); undefined when it is none. Node would take a
+ *  private PEM too, and give its public half: refused, so the user hears of it. */
+function keyPem(value) {
+    try {
+        if (typeof value !== "string" || holdsPrivateKey(value))
+            return undefined;
+        return createPublicKey(value.trim()).export({ type: "spki", format: "pem" }).toString();
+    }
+    catch {
+        return undefined;
+    }
+}
 function limitFromEnv(name) {
     const value = process.env[name];
     if (value === undefined)
@@ -95,10 +115,9 @@ function strictBase64(value) {
     if (typeof value !== "string")
         return undefined;
     const compact = value.replace(/\s+/g, "");
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(compact))
-        return undefined;
     const bytes = Buffer.from(compact, "base64");
-    return bytes.toString("base64").replace(/=+$/, "") === compact.replace(/=+$/, "") ? bytes : undefined;
+    // The round trip is the whole check: a regex over all of it overflows the stack on a file of a few MB.
+    return bytes.toString("base64") === compact ? bytes : undefined;
 }
 /** Read and check the bundle's file table: limits, shape, safe unique
  *  paths, base64, digests, sizes, count and manifest digest. */
@@ -109,32 +128,31 @@ function readBundle(archivePath, fail) {
         const rawLimit = limitFromEnv("CW_MAX_RUN_ARCHIVE_BYTES");
         if (rawLimit !== undefined && fs.statSync(archivePath).size > rawLimit) {
             fail("archive-limit", "archive-limit-raw-bytes");
-            return { contents, archiveOk: false, fatal: true };
+            return { contents, fatal: true };
         }
         bundle = JSON.parse(fs.readFileSync(archivePath, "utf8"));
     }
     catch (error) {
         fail("archive", error instanceof SyntaxError ? "archive-invalid-json" : "archive-unreadable");
-        return { contents, archiveOk: false, fatal: true };
+        return { contents, fatal: true };
     }
     if (!bundle || bundle.schemaVersion !== BUNDLE_SCHEMA_VERSION || !Array.isArray(bundle.files) || !bundle.run || typeof bundle.run.id !== "string") {
         fail("archive-schema", "archive-schema-unsupported");
-        return { contents, archiveOk: false, fatal: true };
+        return { contents, fatal: true };
     }
     try {
         assertSafeRunId(bundle.run.id);
     }
     catch {
         fail("archive-schema", "archive-run-id-unsafe");
-        return { contents, archiveOk: false, fatal: true };
+        return { contents, fatal: true };
     }
     const fileLimit = limitFromEnv("CW_MAX_RUN_ARCHIVE_FILES");
     const contentLimit = limitFromEnv("CW_MAX_RUN_ARCHIVE_CONTENT_BYTES");
     if (fileLimit !== undefined && bundle.files.length > fileLimit) {
         fail("archive-limit", "archive-limit-file-count");
-        return { bundle, contents, archiveOk: false, fatal: true };
+        return { bundle, contents, fatal: true };
     }
-    let ok = true;
     let total = 0;
     for (const file of bundle.files) {
         let rel;
@@ -143,60 +161,46 @@ function readBundle(archivePath, fail) {
         }
         catch {
             fail("archive-file", "path-escape");
-            ok = false;
             continue;
         }
         if (contents.has(rel) || rel === "state.json" || rel.endsWith(".lock")) {
             fail("archive-file", "archive-reserved-or-duplicate-path");
-            ok = false;
             continue;
         }
         const bytes = strictBase64(file.contentBase64);
         if (!bytes) {
             fail("archive-file", "archive-bad-base64");
-            ok = false;
             continue;
         }
         total += bytes.length;
         if (contentLimit !== undefined && total > contentLimit) {
             fail("archive-limit", "archive-limit-content-bytes");
-            return { bundle, contents, archiveOk: false, fatal: true };
+            return { bundle, contents, fatal: true };
         }
-        if (sha256Bytes(bytes) !== file.sha256) {
+        if (sha256Bytes(bytes) !== file.sha256)
             fail("archive-file", "digest-mismatch");
-            ok = false;
-        }
-        if (bytes.length !== file.sizeBytes) {
+        if (bytes.length !== file.sizeBytes)
             fail("archive-file", "size-mismatch");
-            ok = false;
-        }
         contents.set(rel, bytes);
     }
-    if (!bundle.integrity || bundle.integrity.fileCount !== bundle.files.length) {
+    if (!bundle.integrity || bundle.integrity.fileCount !== bundle.files.length)
         fail("archive-file-count", "file-count-mismatch");
-        ok = false;
-    }
-    if (!bundle.integrity || bundle.integrity.manifestSha256 !== digestManifest(bundle.files)) {
+    if (!bundle.integrity || bundle.integrity.manifestSha256 !== digestManifest(bundle.files))
         fail("archive-manifest", "manifest-digest-mismatch");
-        ok = false;
-    }
-    return { bundle, contents, archiveOk: ok, fatal: false };
+    return { bundle, contents, fatal: false };
 }
 /** Verify a bundle offline. Never throws: each failure is a failed check
- *  and a false `ok`. Key precedence: argument > bundle > environment; an
- *  argument key that differs from the bundle's own fails closed. */
+ *  and a false `ok`; what no check foresaw (a wrong type, nesting past the
+ *  stack, an unwritable report file) is the `bundle` check. Key precedence:
+ *  argument > bundle > environment. A named key that is no public key, or an
+ *  argument key that differs from the bundle's own, fails closed. */
 export function verifyReportBundle(archivePath, options = {}) {
-    const failedChecks = [];
-    const fail = (name, code) => {
-        failedChecks.push({ name, code });
-    };
-    const { bundle, contents, archiveOk, fatal } = readBundle(archivePath, fail);
     const result = {
         schemaVersion: 1,
         archivePath,
-        runId: bundle?.run?.id ?? null,
+        runId: null,
         ok: false,
-        archiveOk,
+        archiveOk: false,
         telemetryVerified: false,
         trustKeySource: "none",
         signatureKeyProvided: false,
@@ -205,28 +209,36 @@ export function verifyReportBundle(archivePath, options = {}) {
         signaturesFailed: 0,
         trustLevel: "unsigned",
         reportFindingsVerified: false,
-        failedChecks,
+        failedChecks: [],
     };
+    try {
+        checkBundle(result, options);
+    }
+    catch (error) {
+        result.failedChecks.push({ name: "bundle", code: messageOf(error) });
+    }
+    return result;
+}
+function checkBundle(result, options) {
+    const fail = (name, code) => void result.failedChecks.push({ name, code });
+    const { bundle, contents, fatal } = readBundle(result.archivePath, fail);
+    result.runId = bundle?.run?.id ?? null;
+    result.archiveOk = result.failedChecks.length === 0;
     if (fatal || !bundle)
-        return result;
+        return;
     const runId = bundle.run.id;
-    const pem = (k) => (k || "").replace(/\s+/g, "");
-    const bundleKey = resolveTrustPublicKey(bundle.trust?.publicKeyPem);
-    let trustKey;
-    if (options.pubkey) {
-        trustKey = resolveTrustPublicKey(options.pubkey);
-        result.trustKeySource = "argument";
-        if (trustKey && bundleKey && pem(trustKey) !== pem(bundleKey))
-            fail("trust-key", "trust-key-mismatch");
-    }
-    else if (bundle.trust?.publicKeyPem) {
-        trustKey = bundleKey;
-        result.trustKeySource = "bundle";
-    }
-    else if (process.env.CW_AGENT_ATTEST_PUBKEY) {
-        trustKey = resolveTrustPublicKey(process.env.CW_AGENT_ATTEST_PUBKEY);
-        result.trustKeySource = "environment";
-    }
+    const embedded = bundle.trust?.publicKeyPem; // PEM text, never a path on this machine
+    const envKey = process.env.CW_AGENT_ATTEST_PUBKEY?.trim();
+    result.trustKeySource = options.pubkey !== undefined ? "argument" : embedded ? "bundle" : envKey ? "environment" : "none";
+    const named = options.pubkey !== undefined ? resolveTrustPublicKey(String(options.pubkey)) : embedded || resolveTrustPublicKey(envKey);
+    const trustKey = keyPem(named);
+    // Who holds a bundle with the private key in it can sign anything, so its signatures prove nothing.
+    if (holdsPrivateKey(named) || holdsPrivateKey(embedded))
+        fail("trust-key", "trust-key-private");
+    else if (result.trustKeySource !== "none" && !trustKey)
+        fail("trust-key", "trust-key-unreadable");
+    else if (embedded && trustKey !== keyPem(embedded))
+        fail("trust-key", "trust-key-mismatch");
     result.signatureKeyProvided = Boolean(trustKey);
     // Telemetry chain: absent verifies clean; present but unreadable fails.
     let records = [];
@@ -236,8 +248,8 @@ export function verifyReportBundle(archivePath, options = {}) {
             const parsed = JSON.parse(telemetry.toString("utf8"));
             if (!Array.isArray(parsed?.records))
                 throw new Error("no records");
-            records = parsed.records;
-            const chain = verifyTelemetryLedgerRecords(runId, records);
+            const chain = verifyTelemetryLedgerRecords(runId, parsed.records);
+            records = chain.records;
             result.telemetryVerified = chain.verified;
             for (const check of chain.checks)
                 if (!check.pass)
@@ -295,15 +307,20 @@ export function verifyReportBundle(archivePath, options = {}) {
     if (options.extractReportTo) {
         const target = path.resolve(options.extractReportTo);
         const report = contents.get("report.md");
-        if (options.cwd && !isContainedPath(target, path.resolve(options.cwd)))
+        // A link to nothing resolves to its own place, yet a write would go where it points.
+        const deadLink = fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink() && !fs.existsSync(target);
+        if (options.cwd && (deadLink || !isContainedPath(target, path.resolve(options.cwd))))
             fail("extract-report", "path-outside-working-directory");
+        else if (isContainedPath(target, result.archivePath))
+            fail("extract-report", "path-is-the-bundle");
         else if (!report)
             fail("extract-report", "report-md-unavailable");
+        else if (result.failedChecks.length > 0)
+            fail("extract-report", "bundle-not-verified");
         else {
             fs.writeFileSync(target, report);
             result.reportExtractedTo = target;
         }
     }
-    result.ok = archiveOk && failedChecks.length === 0;
-    return result;
+    result.ok = result.failedChecks.length === 0;
 }

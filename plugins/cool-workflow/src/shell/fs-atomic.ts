@@ -57,7 +57,7 @@ function realResolve(p: string): string {
 export function isContainedPath(candidate: string, allowed: string): boolean {
   const c = realResolve(candidate);
   const a = realResolve(allowed);
-  return c === a || c.startsWith(a + path.sep);
+  return c === a || c.startsWith(a.endsWith(path.sep) ? a : a + path.sep); // "/" ends with one itself
 }
 
 function pidAlive(pid: number): boolean {

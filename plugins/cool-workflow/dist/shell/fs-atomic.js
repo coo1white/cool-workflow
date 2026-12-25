@@ -54,7 +54,7 @@ function realResolve(p) {
 export function isContainedPath(candidate, allowed) {
     const c = realResolve(candidate);
     const a = realResolve(allowed);
-    return c === a || c.startsWith(a + path.sep);
+    return c === a || c.startsWith(a.endsWith(path.sep) ? a : a + path.sep); // "/" ends with one itself
 }
 function pidAlive(pid) {
     if (!Number.isInteger(pid) || pid <= 0)
