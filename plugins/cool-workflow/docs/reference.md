@@ -1316,7 +1316,9 @@ repository (the root `.claude-plugin/marketplace.json` is named
 `scripts/verify-release-verdict.mjs` and its helpers
 (`verify-verdict-signature.mjs`, `verify-bump-reproduction.mjs`,
 `fake-date-for-reproduction.mjs`). CI never runs the tag's own copy: a tag
-whose verifier is `process.exit(0)` would pass. A step named "Take the
+whose verifier is `process.exit(0)` would pass. For the same reason the
+local tag hook starts the verifier beside itself, never the one in the
+repository it looks at, and lets its git calls fetch nothing. In CI, a step named "Take the
 release verifier from origin/main, not from the tag" copies each file with
 `git show origin/main:plugins/cool-workflow/scripts/<file>` into
 `$RUNNER_TEMP/cw-release-verifier/` and runs it there, against the tag

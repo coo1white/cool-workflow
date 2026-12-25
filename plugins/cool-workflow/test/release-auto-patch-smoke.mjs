@@ -152,7 +152,7 @@ const check = (dir, ciCheck = GREEN) => checkAutoPatch({ repoRoot: dir, ciCheck 
 // added later is asked for here too.
 {
   const hooks = fs.readFileSync(path.join(pluginRoot, "hooks", "hooks.json"), "utf8");
-  const started = [...hooks.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"]+)/g)].map((m) => m[1]);
+  const started = [...hooks.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s"\\]+)/g)].map((m) => m[1]);
   assert.ok(started.length > 0, "hooks.json names its scripts");
   for (const rel of started) {
     const { dir, P } = fixture({ file: `plugins/cool-workflow/${rel}` });

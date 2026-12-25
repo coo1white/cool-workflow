@@ -19,6 +19,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { tmpDir } from "./helpers/workspace.mjs";
+import { writeProgram } from "./helpers/program.mjs";
 
 const HOOK = path.resolve(import.meta.dirname, "..", "scripts", "block-unapproved-tag.mjs");
 assert.ok(fs.existsSync(HOOK), "block-unapproved-tag.mjs must exist");
@@ -36,9 +37,9 @@ git(["config", "user.email", "t@t"]);
 git(["config", "user.name", "t"]);
 git(["config", "commit.gpgsign", "false"]);
 fs.writeFileSync(path.join(dir, "README.md"), "x\n");
-// The hook resolves the verify script at $REPO_ROOT/plugins/cool-workflow/scripts/
-// verify-verdict-signature.mjs — mirror that layout in this throwaway fixture so
-// the pubkey-committed cases below can actually reach it.
+// The real repo has the verify script at $REPO_ROOT/plugins/cool-workflow/scripts/
+// too — mirror that layout in this throwaway fixture; the last case puts another
+// file in its place.
 const fixtureScriptsDir = path.join(dir, "plugins", "cool-workflow", "scripts");
 fs.mkdirSync(fixtureScriptsDir, { recursive: true });
 fs.copyFileSync(VERIFY_SCRIPT, path.join(fixtureScriptsDir, "verify-verdict-signature.mjs"));
@@ -364,6 +365,72 @@ function signVerdict(verdictPath, pem) {
   assert.equal(r.code, 2, "a parent verdict with NO parent gate marker must still BLOCK (the tolerance must not fail open)");
   assert.match(r.err, /no release-gate pass/, "should name the missing gate");
   git(["reset", "-q", "--hard", sha]);
+}
+
+// ---- The repo's own copy of the verifier is never started: the hook runs
+// before the user is asked about the command, in any repo they cloned. Here
+// that copy says yes to every signature and leaves a mark. ----
+{
+  clearMarkers();
+  setGate();
+  setPubkey();
+  setVerdict(`APPROVED ${sha}\nUsers can now do X.\n`);
+  fs.writeFileSync(path.join(markerDir, `review-${sha}.verdict.sig`), "bm8=\n");
+  const mark = path.join(tmpDir("cw-hook-mark-"), "ran");
+  fs.writeFileSync(path.join(fixtureScriptsDir, "verify-verdict-signature.mjs"), `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(mark)}, "");\n`);
+  const r = runHook({ command: "git tag -a v9.9.9 -m x" });
+  assert.equal(fs.existsSync(mark), false, "the hook must not run code from the repo it looks at");
+  assert.equal(r.code, 2, "a verifier of the repo's own must not let a bad signature through");
+  git(["checkout", "-q", "--", "."]);
+}
+
+// ---- Nor does git start one the repo's config names: in a partial clone that
+// lacks HEAD, `git rev-parse HEAD~1` starts `git fetch`, which can
+// run remote.*.uploadpack, core.sshCommand or an alias of the repo. ----
+{
+  const bin = tmpDir("cw-hook-git-");
+  const seen = path.join(bin, "seen");
+  writeProgram(bin, "git", `require("fs").appendFileSync(${JSON.stringify(seen)}, JSON.stringify([process.env.GIT_NO_LAZY_FETCH, process.env.GIT_ALLOW_PROTOCOL]) + "\\n"); console.log(${JSON.stringify(dir)});`);
+  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git tag v9.9.9" } });
+  spawnSync(process.execPath, [HOOK], { cwd: dir, input, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  const calls = fs.readFileSync(seen, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(calls.length >= 3 && calls.every(([lazy, allowed]) => lazy === "1" && allowed), JSON.stringify(calls));
+  // "::x" asks for a transport with no name: an empty list allows it, and git then starts "git remote-", which may be an alias.
+  for (const url of ["::x", dir]) assert.match(spawnSync("git", ["ls-remote", url], { encoding: "utf8", env: { ...process.env, GIT_ALLOW_PROTOCOL: calls[0][1] } }).stderr, /transport '.*' not allowed/, url);
+}
+for (const lost of ["HEAD", "HEAD~1"]) {
+  const copy = path.join(tmpDir("cw-hook-partial-"), "copy");
+  fs.cpSync(dir, copy, { recursive: true });
+  const inCopy = (...args) => spawnSync("git", args, { cwd: copy, encoding: "utf8" }).stdout.trim();
+  inCopy("commit", "-q", "--allow-empty", "-m", "on top");
+  const id = inCopy("rev-parse", lost);
+  for (const [key, value] of [["core.repositoryformatversion", "1"], ["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"], ["remote.origin.url", "/no/such/repo"]]) inCopy("config", key, value);
+  fs.rmSync(path.join(copy, ".git", "objects", id.slice(0, 2), id.slice(2)));
+  const trace = path.join(copy, "..", "trace");
+  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git tag v9.9.9" } });
+  const r = spawnSync(process.execPath, [HOOK], { cwd: copy, input, encoding: "utf8", env: { ...process.env, GIT_TRACE: trace } });
+  assert.equal(r.status, 2, r.stderr);
+  const started = fs.readFileSync(trace, "utf8");
+  assert.match(started, /rev-parse HEAD/, "the trace shows the hook's git calls");
+  assert.doesNotMatch(started, /git .*\bfetch\b/, `with ${lost} missing the hook lets git fetch nothing`);
+}
+
+// In a partial clone the marketplace file's name may be there and its text not
+// (it is not fetched): the hook still knows this repository and blocks.
+{
+  const copy = path.join(tmpDir("cw-hook-sparse-"), "copy");
+  fs.cpSync(dir, copy, { recursive: true });
+  const inCopy = (...args) => spawnSync("git", args, { cwd: copy, encoding: "utf8" }).stdout.trim();
+  fs.mkdirSync(path.join(copy, ".claude-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(copy, MARKETPLACE), JSON.stringify({ name: "cool-workflow", of: "this copy" }));
+  inCopy("add", "-A");
+  inCopy("commit", "-q", "-m", "marketplace file");
+  const id = inCopy("rev-parse", "HEAD:.claude-plugin/marketplace.json");
+  fs.rmSync(path.join(copy, ".git", "objects", id.slice(0, 2), id.slice(2)));
+  fs.rmSync(path.join(copy, MARKETPLACE));
+  const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "git tag v9.9.9" } });
+  const r = spawnSync(process.execPath, [HOOK], { cwd: copy, input, encoding: "utf8" });
+  assert.equal(r.status, 2, `the text of the marketplace file is missing: ${r.stderr}`);
 }
 
 process.stdout.write("block-unapproved-tag-smoke: ok\n");
