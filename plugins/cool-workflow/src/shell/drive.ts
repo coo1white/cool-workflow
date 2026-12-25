@@ -34,7 +34,7 @@ import { acquireDriveLock, loadRun, saveRun } from "./run-store.js";
 import { acceptResult, prepareWorker, WorkerFiles } from "./worker.js";
 import { commitRun } from "./commit.js";
 import { writeReport } from "./report.js";
-import { AgentDelegationConfig, AgentOutcome, driveTtyClaimPath, runAgent } from "./execution-backend/agent.js";
+import { AgentDelegationConfig, AgentOutcome, DRIVE_TTY_CLAIM, MAX_TIMER_MS, runAgent } from "./execution-backend/agent.js";
 import { phaseProgressLine } from "./term.js";
 import { reporter } from "./reporter.js";
 
@@ -84,10 +84,10 @@ function startTicker(label: string, alive: readonly AliveJob[]): () => void {
   if (!progressEnabled() || !Number.isFinite(interval) || interval <= 0) return () => {};
   const started = Date.now();
   const timer = setInterval(() => {
-    if (fs.existsSync(driveTtyClaimPath())) return;
+    if (fs.existsSync(DRIVE_TTY_CLAIM)) return;
     const now = Date.now();
     emitProgress(`  … ${label} still working — ${sinceText(now - started)}${quietNote(alive, now)}`);
-  }, interval);
+  }, Math.min(interval, MAX_TIMER_MS));
   timer.unref();
   return () => clearInterval(timer);
 }

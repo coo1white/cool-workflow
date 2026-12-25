@@ -103,7 +103,7 @@ verifier-gated commit, and writes the report.
 | `-claude` `-codex` `-gemini` `-opencode` `-deepseek` `-muse` `-copilot` `-antigravity` `-grok` | Pick the agent. See [Agents and wrappers](#agents-and-wrappers). |
 | `--agent-command CMD` | Any agent command, with `{{input}}` and `{{result}}` in it. Same as `CW_AGENT_COMMAND`. |
 | `--agent-model NAME` | The model to ask for (`CW_AGENT_MODEL`). Passed to the agent as `{{model}}`. |
-| `--agent-timeout-ms N` | Kill an agent after N ms (`CW_AGENT_TIMEOUT_MS`; default 10 minutes). |
+| `--agent-timeout-ms N` | Kill an agent after N ms (`CW_AGENT_TIMEOUT_MS`; default 10 minutes; at most 24 days). Text that is not a number of ms is refused, exit 1. |
 | `--json` | Print the result as one JSON object on stdout. |
 | `--quiet` | No `[drive]` progress lines. Agent output is not changed. |
 | `--verbose` | Show the agent's full narration live (`CW_VERBOSE=1`). |
@@ -235,12 +235,12 @@ Work that was accepted is kept.
 
 - Run it in the project folder, or add `--repo <path>`.
 - Ctrl-C stops after the current step and prints the resume line. A second
-  Ctrl-C exits at once.
+  Ctrl-C exits at once and kills the agents still at work.
 - A worker that ran past its time limit is parked at once, not tried
   again: an agent that hung once will most likely hang again. Raise
   `CW_AGENT_TIMEOUT_MS`, or check the agent command.
 - When a worker fails, `Why:` gives the reason and the agent's last stderr
-  line. The full stderr tail, with keys hidden, is in
+  line. The full stderr tail of the last try, with keys hidden, is in
   `<workerDir>/logs/agent-stderr.log`.
 
 ## Read the report
@@ -712,12 +712,16 @@ cw -q "..." --agent-command "node <path>/my-agent.js {{input}} {{result}}"
   `cw:result` JSON block (`{"summary": ..., "findings": [...],
   "evidence": [...]}`), or else plain Markdown whose first line is the
   summary.
-- **Report.** The agent may print one JSON line on stdout with `"model"`
-  (and `"usage"`). Without it the run records `unreported`. CW never fills
-  the model in from `--agent-model` and never checks the claim.
+- **Report.** The agent may print one JSON line on stdout, in UTF-8, with
+  `"model"` (and `"usage"`). Without it the run records `unreported`. CW
+  never fills the model in from `--agent-model` and never checks the claim.
 - **End.** Exit 0 with a `result.md` is done. Any other exit, no exit
   code, or no `result.md` is a failed try. Past the time limit the agent
-  is killed and the worker parks at once.
+  is killed and the worker parks at once. The agent is done when its own
+  process exits. A process it leaves behind is not waited for and not
+  killed: one that was to write `result.md` later comes too late. CW closes
+  the agent's stdout and stderr one second after it exits, so a process that
+  still prints there may end; send its output to a file.
 
 ### Calling CW from an agent
 

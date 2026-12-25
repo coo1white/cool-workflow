@@ -56,13 +56,18 @@ function loadAgentConfigFile(env) {
         return undefined;
     }
 }
+/** A time limit in ms; undefined when not given. Fails closed on other text. */
+function timeLimit(name, value) {
+    if (value === true || !(Number(value ?? 0) >= 0))
+        throw new Error(`Invalid ${name}: expected a number of milliseconds`);
+    return value === undefined ? undefined : Number(value);
+}
 function agentConfigFromEnv(env) {
     const split = splitAgentCommand(trimmed(env.CW_AGENT_COMMAND), undefined);
     return {
         command: split.command,
         args: split.args,
         model: trimmed(env.CW_AGENT_MODEL),
-        timeoutMs: trimmed(env.CW_AGENT_TIMEOUT_MS) ? Number(env.CW_AGENT_TIMEOUT_MS) : undefined,
         attestPublicKey: trimmed(env.CW_AGENT_ATTEST_PUBKEY),
         source: "env",
     };
@@ -71,12 +76,10 @@ function agentConfigFromArgs(args) {
     const rawCommand = trimmed(args.agentCommand ?? args["agent-command"]);
     const rawArgs = asStringArray(args.agentArgs ?? args["agent-args"]);
     const split = splitAgentCommand(rawCommand, rawArgs);
-    const rawTimeout = args.agentTimeoutMs ?? args["agent-timeout-ms"];
     return {
         command: split.command,
         args: split.args,
         model: trimmed(args.agentModel ?? args["agent-model"]),
-        timeoutMs: rawTimeout !== undefined ? Number(rawTimeout) : undefined,
         attestPublicKey: trimmed(args.agentAttestPublicKey ?? args["agent-attest-public-key"]),
         source: "flag",
     };
@@ -86,8 +89,8 @@ function detectAgentFromPath(env = process.env) {
     if (env.CW_NO_AUTO_AGENT === "1")
         return undefined;
     const known = ["claude", "codex", "gemini", "opencode", "muse"];
-    const templates = builtinAgentTemplates();
-    return known.find((name) => templates[name] && findProgram(name, env, (file) => { try {
+    const scripts = builtinScripts();
+    return known.find((name) => scripts[name] && findProgram(name, env, (file) => { try {
         return fs.statSync(file).isFile();
     }
     catch {
@@ -95,27 +98,24 @@ function detectAgentFromPath(env = process.env) {
     } }));
 }
 const AGENTS_DIR = path.join(import.meta.dirname, "..", "..", "scripts", "agents");
-function builtinManifest() {
-    return JSON.parse(fs.readFileSync(path.join(AGENTS_DIR, "builtin-templates.json"), "utf8"));
+/** Each builtin name and its wrapper script in AGENTS_DIR. */
+function builtinScripts() {
+    return JSON.parse(fs.readFileSync(path.join(AGENTS_DIR, "builtin-templates.json"), "utf8")).templates || {};
 }
-function builtinAgentTemplates() {
-    const manifest = builtinManifest();
-    const out = {};
-    for (const [name, script] of Object.entries(manifest.templates || {})) {
-        out[name] = `node ${path.join(AGENTS_DIR, script)} {{input}} {{result}}`;
-    }
-    return out;
-}
-function expandBuiltinAgentCommand(command) {
+/** `builtin:<name>` as `node <script> {{input}} {{result}}`; the args come after. */
+function expandBuiltinAgent(command, args) {
     if (!command || !command.startsWith("builtin:"))
-        return command;
+        return { command, args };
     const name = command.slice("builtin:".length).trim();
-    const templates = builtinAgentTemplates();
-    const template = templates[name];
-    if (!template) {
-        throw new Error(`Unknown builtin agent template "${name}" — available: ${Object.keys(templates).join(", ")}`);
+    const scripts = builtinScripts();
+    if (!scripts[name]) {
+        throw new Error(`Unknown builtin agent template "${name}" — available: ${Object.keys(scripts).join(", ")}`);
     }
-    return template;
+    const script = path.join(AGENTS_DIR, scripts[name]);
+    // The command text is split on white space, so a script path with a space goes in args.
+    if (/\s/.test(script))
+        return { command: "node", args: [script, "{{input}}", "{{result}}", ...(args || [])] };
+    return { command: `node ${script} {{input}} {{result}}`, args };
 }
 export const AGENT_FIX = 'Install an agent CLI such as Claude Code, then add -claude to your cw command, for one: cw -q "your question" -claude (or set CW_AGENT_COMMAND=builtin:claude). -codex, -gemini and -opencode work too.';
 /** The effective config; `source` names the layer the command came from. */
@@ -125,10 +125,10 @@ export function resolveAgentConfig(args = {}, env = process.env) {
     const fileCfg = loadAgentConfigFile(env);
     // Args come from the same layer as the command, never a lower one.
     const commandLayer = [flagCfg, envCfg, fileCfg].find((layer) => layer && layer.command !== undefined);
-    const command = expandBuiltinAgentCommand(commandLayer?.command);
-    const cfgArgs = commandLayer ? commandLayer.args : firstDefined(flagCfg.args, envCfg.args, fileCfg?.args);
+    const { command, args: cfgArgs } = expandBuiltinAgent(commandLayer?.command, commandLayer ? commandLayer.args : firstDefined(flagCfg.args, envCfg.args, fileCfg?.args));
     const model = firstDefined(flagCfg.model, envCfg.model, fileCfg?.model);
-    const timeoutMs = firstDefined(flagCfg.timeoutMs, envCfg.timeoutMs, fileCfg?.timeoutMs);
+    const flagLimit = timeLimit("--agent-timeout-ms", args.agentTimeoutMs ?? args["agent-timeout-ms"]);
+    const timeoutMs = flagLimit ?? timeLimit("CW_AGENT_TIMEOUT_MS", trimmed(env.CW_AGENT_TIMEOUT_MS)) ?? fileCfg?.timeoutMs;
     const attestPublicKey = firstDefined(flagCfg.attestPublicKey, envCfg.attestPublicKey, fileCfg?.attestPublicKey);
     const base = { model, timeoutMs, attestPublicKey };
     if (command)
@@ -138,7 +138,7 @@ export function resolveAgentConfig(args = {}, env = process.env) {
         return { ...base, args: cfgArgs, source: "none" };
     // A found "gemini" is builtin:gemini-cli (builtin:gemini is opencode's).
     const template = detected === "gemini" ? "gemini-cli" : detected;
-    return { ...base, command: expandBuiltinAgentCommand(`builtin:${template}`), model: model || `builtin:${template}`, source: "auto" };
+    return { ...base, ...expandBuiltinAgent(`builtin:${template}`, undefined), model: model || `builtin:${template}`, source: "auto" };
 }
 /** True iff an agent command is configured (after resolution). */
 export function agentConfigured(args = {}, env = process.env) {

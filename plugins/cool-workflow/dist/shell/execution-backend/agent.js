@@ -85,7 +85,7 @@ export function parseAgentReport(stdout) {
     return { model, usage, usageSignature };
 }
 /** Kill the vendor process a shipped wrapper recorded (CW_AGENT_VENDOR_PIDFILE)
- *  after CW killed the wrapper on a timeout. Best effort. */
+ *  after the wrapper was killed, by CW or by the system. Best effort. */
 export function reapRecordedVendor(pidFile) {
     let raw;
     try {
@@ -96,7 +96,7 @@ export function reapRecordedVendor(pidFile) {
     }
     fs.rmSync(pidFile, { force: true });
     const pid = Number(raw.trim());
-    if (!Number.isInteger(pid) || pid <= 1)
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid)
         return false;
     try {
         process.kill(pid, "SIGKILL");
@@ -128,11 +128,14 @@ function persistAgentStderr(workerDir, stderr) {
     }
 }
 const STDOUT_CAP = 32 * 1024 * 1024;
+/** Node's longest timer (24 days); a longer one would fire after 1 ms. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 /** A wrapper that streams its agent's live view to the terminal holds this
  *  file (CW_DRIVE_TTY_CLAIM); the drive's still-working line keeps quiet then. */
-export function driveTtyClaimPath() {
-    return path.join(os.tmpdir(), `cw-drive-tty-${process.pid}.claim`);
-}
+export const DRIVE_TTY_CLAIM = path.join(os.tmpdir(), `cw-drive-tty-${process.pid}-${Date.now()}.claim`);
+/** Agents still at work. CW kills them when it exits itself (a second Ctrl-C, a closed stderr). */
+const running = new Map();
+process.on("exit", () => running.forEach((child, pidFile) => { child.kill("SIGKILL"); reapRecordedVendor(pidFile); }));
 export function runAgent(config, job) {
     const { binary, args: rawArgs } = agentCommandArgv(String(config.command), config.args);
     const subst = {
@@ -150,11 +153,15 @@ export function runAgent(config, job) {
         subst.priorResults = path.join(job.workerDir, "prior-results.json");
         fs.writeFileSync(subst.priorResults, `${JSON.stringify({ schemaVersion: 1, taskId: job.taskId, phase: job.phase, priorResults: job.priorResults }, null, 2)}\n`);
     }
+    try {
+        fs.rmSync(path.join(job.workerDir, "logs", "agent-stderr.log"), { force: true });
+    }
+    catch { /* an earlier try's; diagnostics never break the run */ }
     const args = rawArgs.map((arg) => substituteAgentArg(arg, subst));
     const recorded = stripSecretArgs(args);
-    const timeoutMs = config.timeoutMs && config.timeoutMs > 0 ? config.timeoutMs : 600000;
+    const timeoutMs = Math.min(config.timeoutMs && config.timeoutMs > 0 ? config.timeoutMs : 600000, MAX_TIMER_MS);
     const pidFile = path.join(os.tmpdir(), `cw-agent-vendor-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.pid`);
-    const env = { ...buildAgentChildEnv().env, CW_AGENT_VENDOR_PIDFILE: pidFile, ...(job.streamStderr ? { CW_DRIVE_TTY_CLAIM: driveTtyClaimPath() } : {}) };
+    const env = { ...buildAgentChildEnv().env, CW_AGENT_VENDOR_PIDFILE: pidFile, ...(job.streamStderr ? { CW_DRIVE_TTY_CLAIM: DRIVE_TTY_CLAIM } : {}) };
     const done = (fields) => ({ exitCode: null, stdout: "", command: binary, args: recorded, ...fields });
     return new Promise((resolve) => {
         let child;
@@ -165,19 +172,21 @@ export function runAgent(config, job) {
             resolve(done({ ok: false, reason: `agent process failed to spawn: ${messageOf(error)}` }));
             return;
         }
+        running.set(pidFile, child);
         let stdout = "";
         let stderr = "";
         let timedOut = false;
-        child.stdout?.on("data", (chunk) => {
+        // setEncoding holds back a character that is split over two chunks.
+        child.stdout?.setEncoding("utf8").on("data", (chunk) => {
             job.onOutput?.();
             if (stdout.length < STDOUT_CAP)
-                stdout += chunk.toString("utf8");
+                stdout += chunk;
         });
-        child.stderr?.on("data", (chunk) => {
+        child.stderr?.setEncoding("utf8").on("data", (chunk) => {
             job.onOutput?.();
-            stderr = (stderr + chunk.toString("utf8")).slice(-65536);
+            stderr = (stderr + chunk).slice(-65536);
         });
-        const timer = setTimeout(() => {
+        let timer = setTimeout(() => {
             timedOut = true;
             child.kill("SIGKILL");
         }, timeoutMs);
@@ -185,15 +194,29 @@ export function runAgent(config, job) {
             clearTimeout(timer);
             resolve(done({ ok: false, reason: `agent process failed to spawn: ${messageOf(error)}` }));
         });
+        // The agent is done at "exit". A process it left behind may still hold the
+        // pipes: read one second more (setImmediate: what came in while cw was busy
+        // or asleep, too), then close them, so "close" always comes.
+        child.on("exit", (code) => {
+            // After exit 0 a pid left here may be another process by now. A failed wrapper that left its record
+            // (cw-attest-wrap.js, when the wrapper inside it was killed) has a vendor at work.
+            if (code === 0)
+                fs.rmSync(pidFile, { force: true });
+            else
+                reapRecordedVendor(pidFile);
+            if (job.streamStderr)
+                fs.rmSync(DRIVE_TTY_CLAIM, { force: true }); // a killed wrapper leaves it
+            clearTimeout(timer);
+            timer = setTimeout(() => setImmediate(() => [child.stdout, child.stderr].forEach((pipe) => pipe?.destroy())), 1000);
+        });
         child.on("close", (code) => {
+            running.delete(pidFile);
             clearTimeout(timer);
             if (timedOut) {
-                reapRecordedVendor(pidFile);
                 persistAgentStderr(job.workerDir, stderr);
                 resolve(done({ ok: false, reason: `agent process timed out after ${timeoutMs}ms and was killed (SIGKILL)`, timedOutMs: timeoutMs, stdout }));
                 return;
             }
-            fs.rmSync(pidFile, { force: true });
             if (code !== 0) {
                 persistAgentStderr(job.workerDir, stderr);
                 resolve(done({ ok: false, exitCode: code, stdout, reason: code === null ? "agent process returned no exit code (killed)" : `${job.taskId}: failed (exit ${code})` }));
