@@ -60,6 +60,13 @@ import { normalizeResultEnvelope, firstNonEmptyLine } from "../../../dist/core/p
   assert.equal(env.summary, "the real first line");
 }
 
+// The block's own JSON text is never the summary, before or after it.
+for (const space of [0, 2]) {
+  const block = "```cw:result\n" + JSON.stringify({ findings: [], evidence: ["a.ts:1"] }, null, space) + "\n```\n";
+  assert.equal(normalizeResultEnvelope(`# R\n\n${block}`).summary, "");
+  assert.equal(normalizeResultEnvelope(`# R\n\n${block}\nthe text after it\n`).summary, "the text after it");
+}
+
 // firstNonEmptyLine: skips blank lines, lines starting with "#", and lines
 // starting with a code fence "```".
 {

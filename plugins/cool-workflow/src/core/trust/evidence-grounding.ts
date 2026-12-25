@@ -6,20 +6,25 @@ export type EvidenceResolution = "resolved" | "unresolved" | "external" | "opaqu
 
 const URL_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const PATH_SEP_RE = /[\\/]/;
-const FILE_EXT_RE = /\.[A-Za-z0-9]{1,12}(?::\d+(?:-\d+)?)?$/;
+const FILE_EXT_RE = /\.[A-Za-z0-9]{1,12}$/;
 const NAMESPACE_TOKEN_RE = /^[A-Za-z][A-Za-z0-9_.-]*:\S/;
-const LINE_SUFFIX_RE = /:(\d+(?:-\d+)?)$/;
+// `:line`, `:a-b`, `:a,b`, `:line:col` as compilers print it, `#L3` or `#L3-L5`.
+const LINE = String.raw`[:#]L?(\d+)(?:[-–,]L?(\d+))?(?::\d+)?`;
+const LINE_SUFFIX_RE = new RegExp(`${LINE}$`);
+// `src/a.ts:3 - the handler`: a locator with a line, then a note. A name with no
+// file ending needs a mark first: `tests/unit:46 passed` and hosts are no files.
+const NOTE_RE = new RegExp(String.raw`^(?!["'([{<*]|\S*\.(?:com|net|org|io|internal):)([^\s:]*?\.[A-Za-z]\w*${LINE}(?=[,;:.]?\s)|(?=\S*[\\/])[^\s:]*?${LINE}(?=[,;:.]\s|\s\W))[\s\S]*$`);
+// With a space in it, only `folder/name.ext` before a line is a file: "my docs/a.md:3".
+const SPACED_FILE_RE = /^(?![^]*:\S)[^]*[\\/][^\\/]*\.[A-Za-z]\w*$/;
 const RECEIPT_PREFIX = "receipt:";
+
+/** The entry without the backticks some agents put round its locator. */
+const plain = (raw: unknown): string => String(raw ?? "").trim().replace(/^(`+)([^`]+)\1(?=[\s,;:.]|$)/, "$2");
 
 /** Grounded = machine-shaped (a URL, a path, a `namespace:value`), not prose. */
 export function isGroundedEvidence(raw: unknown): boolean {
-  const value = String(raw ?? "").trim();
-  if (!value) return false;
-  if (URL_RE.test(value)) return true;
-  if (PATH_SEP_RE.test(value)) return true;
-  if (FILE_EXT_RE.test(value)) return true;
-  if (NAMESPACE_TOKEN_RE.test(value)) return true;
-  return false;
+  const value = plain(raw);
+  return PATH_SEP_RE.test(value) || FILE_EXT_RE.test(value.replace(LINE_SUFFIX_RE, "")) || NAMESPACE_TOKEN_RE.test(value);
 }
 
 /** An evidence array passes the gate if at least one entry is grounded. */
@@ -51,24 +56,34 @@ export function requireResolvableEvidence(env: NodeJS.ProcessEnv = process.env):
 interface LocatorShape {
   kind: "url" | "file" | "receipt" | "opaque";
   pathPart?: string;
+  lines?: number[]; // the line cited, or the two ends of a range
 }
 
 function classify(raw: string): LocatorShape {
-  const value = raw.trim();
+  const value = plain(raw).replace(NOTE_RE, "$1");
   if (!value) return { kind: "opaque" };
   if (URL_RE.test(value)) return { kind: "url" };
-  if (value.startsWith(RECEIPT_PREFIX)) return { kind: "receipt", pathPart: value.slice(RECEIPT_PREFIX.length) };
+  if (value.startsWith(RECEIPT_PREFIX)) return { kind: "receipt" };
   const line = value.match(LINE_SUFFIX_RE);
   const pathPart = line ? value.slice(0, value.length - line[0].length) : value;
-  const looksFile = (PATH_SEP_RE.test(pathPart) || FILE_EXT_RE.test(value)) && !/\s/.test(pathPart);
-  return looksFile ? { kind: "file", pathPart } : { kind: "opaque" };
+  const looksFile = /\s/.test(pathPart) ? Boolean(line) && SPACED_FILE_RE.test(pathPart) : PATH_SEP_RE.test(pathPart) || FILE_EXT_RE.test(pathPart);
+  return looksFile ? { kind: "file", pathPart, lines: line?.slice(1, 3).filter(Boolean).map(Number) } : { kind: "opaque" };
 }
 
-/** The receipt ids an evidence list cites as `receipt:<id>`, in order, no repeats. */
+/** The receipt ids an evidence list cites as `receipt:<id>`, in order, no repeats; a note after one is no part of it. */
 export function receiptIdsIn(evidence: unknown): string[] {
   if (!Array.isArray(evidence)) return [];
-  const ids = evidence.map((entry) => classify(String(entry ?? ""))).filter((shape) => shape.kind === "receipt").map((shape) => shape.pathPart || "");
-  return [...new Set(ids)];
+  const citing = evidence.map(String).filter((entry) => classify(entry).kind === "receipt");
+  // A second place in the note would go unread: the whole entry is then the id, and refused, as in 0.5.0.
+  const more = /\s[`"'([]*[\w@./-]+(?:\.\w+[:#]L?\d|\/[\w.-]*\.[A-Za-z])/;
+  return [...new Set(citing.flatMap((entry) => (more.test(entry) ? [entry.replace(/^`?receipt:/, "")] : entry.match(/(?<=receipt:)[^\s`]*/g) ?? [])).map((id) => id.replace(/[.,;:)]$/, "")))];
+}
+
+/** The file on disk. A path with a space in it may stand after some words ("the
+ *  page in src/a.ts:3"): it is tried whole, then from each of its last words. */
+function findFile(part: string, baseDirs: string[], exists: PathOps["exists"], isAbsolute: PathOps["isAbsolute"], resolvePath: PathOps["resolve"]): string | undefined {
+  const words = part.split(/(?<=\s)/).slice(-8);
+  return [part, ...words.map((_, i) => words.slice(i).join(""))].flatMap((p) => (isAbsolute(p) ? [p] : baseDirs.filter(Boolean).map((base) => resolvePath(base, p)))).find(exists);
 }
 
 /** Resolve one locator against base dirs (strict mode only). */
@@ -76,11 +91,7 @@ export function resolveEvidenceLocator(raw: string, baseDirs: string[], exists: 
   const shape = classify(raw);
   if (shape.kind === "url") return "external";
   if (shape.kind !== "file" || !shape.pathPart) return "opaque";
-  const candidates = isAbsolute(shape.pathPart) ? [shape.pathPart] : baseDirs.filter(Boolean).map((base) => resolvePath(base, shape.pathPart as string));
-  for (const candidate of candidates) {
-    if (exists(candidate)) return "resolved";
-  }
-  return "unresolved";
+  return findFile(shape.pathPart, baseDirs, exists, isAbsolute, resolvePath) === undefined ? "unresolved" : "resolved";
 }
 
 export interface PathOps {
@@ -104,16 +115,14 @@ export interface LinePastEnd {
 export function lineCitedPastEnd(evidence: unknown, baseDirs: string[], ops: PathOps, readFile: (p: string) => string | undefined): LinePastEnd | null {
   if (!Array.isArray(evidence)) return null;
   for (const entry of evidence) {
-    const raw = String(entry ?? "").trim();
-    const shape = classify(raw);
-    const lineMatch = raw.match(/:(\d+)(?:-(\d+))?$/);
-    if (shape.kind !== "file" || !shape.pathPart || !lineMatch) continue;
-    const line = Math.max(Number(lineMatch[1]), lineMatch[2] ? Number(lineMatch[2]) : 0);
-    const candidate = ops.isAbsolute(shape.pathPart) ? shape.pathPart : baseDirs.filter(Boolean).map((base) => ops.resolve(base, shape.pathPart as string)).find((p) => ops.exists(p));
-    const content = candidate && ops.exists(candidate) ? readFile(candidate) : undefined;
+    const shape = classify(String(entry ?? ""));
+    if (shape.kind !== "file" || !shape.pathPart || !shape.lines) continue;
+    const found = findFile(shape.pathPart, baseDirs, ops.exists, ops.isAbsolute, ops.resolve);
+    const content = found === undefined ? undefined : readFile(found);
     if (content === undefined) continue;
     const lines = content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
-    if (line > lines) return { path: shape.pathPart, line, lines };
+    const line = [Math.max(...shape.lines), ...shape.lines].find((n) => n < 1 || n > lines);
+    if (line !== undefined) return { path: shape.pathPart, line, lines };
   }
   return null;
 }

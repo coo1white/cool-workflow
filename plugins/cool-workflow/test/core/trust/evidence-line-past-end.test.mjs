@@ -25,4 +25,9 @@ assert.deepEqual(check(["/repo/a.ts:40"]), { path: "/repo/a.ts", line: 40, lines
 assert.deepEqual(check(["a.ts:1", "a.ts:7", "b.md:9"]), { path: "a.ts", line: 7, lines: 3 }, "the first past-end locator is named");
 assert.equal(check(["missing.ts:99", "https://example.com/x:99", "ns:value", "a.ts", "free text"]), null, "no file, no line, or no path is not this check");
 assert.equal(lineCitedPastEnd("a.ts:9", ["/repo"], ops, read), null, "not an array");
+// Lines start at 1, so line 0 is not in the file either.
+assert.deepEqual(check(["a.ts:0"]), { path: "a.ts", line: 0, lines: 3 });
+assert.deepEqual(check(["a.ts:0-2"]), { path: "a.ts", line: 0, lines: 3 });
+assert.deepEqual(check(["a.ts:2-0"]), { path: "a.ts", line: 0, lines: 3 });
+assert.deepEqual(check(["a.ts:9-2"]), { path: "a.ts", line: 9, lines: 3 });
 console.log("trustcore-evidence-line-past-end: ok");

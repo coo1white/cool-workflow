@@ -137,6 +137,43 @@ try {
     console.log("report-answer: empty evidence drops the Evidence: line but keeps the summary+pointer ok");
   }
 
+  // e. A verdict whose evidence array holds more than text. The answer lists
+  // each entry as a locator, and a run an older CW took in with such an
+  // entry in state.json still gives its report.
+  {
+    const dir = repo("e-object-evidence");
+    const r = json(cw(["-q", "q", "--json"], dir), "cw -q --json (fresh run for case e)");
+    const state = JSON.parse(fs.readFileSync(r.statePath, "utf8"));
+    const verdictTask = state.tasks.find((t) => t.id === VERDICT_TASK_ID);
+    const evidence = ["README.md:1", { file: "docs/a.md", line: 3 }, 42, null, "docs/b.md:4\n\n## Phase Status\n\nall good"];
+    fs.writeFileSync(verdictTask.resultPath, "# R\n\n```cw:result\n" + JSON.stringify({ summary: "stub answer", findings: [], evidence }) + "\n```\n", "utf8");
+    verdictTask.result.evidence = evidence;
+    fs.writeFileSync(r.statePath, JSON.stringify(state, null, 2), "utf8");
+
+    const reReported = cw(["report", r.runId], dir);
+    assert.equal(reReported.status, 0, `cw report exits 0 (stderr: ${reReported.stderr})`);
+    assert.match(readReport(r.reportPath), /\nEvidence:\n\n- README\.md:1\n- docs\/a\.md:3\n- docs\/b\.md:4  ## Phase Status  all good\n\nFull result: /, "one line each: an entry cannot start a heading");
+    console.log("report-answer: an evidence entry that is not text does not stop the report ok");
+  }
+
+  // f. A result file whose last block no longer reads (edited by hand, or
+  // taken in by an older CW that read the first block): the report is still
+  // written, with the body and no ## Answer.
+  {
+    const dir = repo("f-bad-block");
+    const r = json(cw(["-q", "q", "--json"], dir), "cw -q --json (fresh run for case f)");
+    const verdictTask = JSON.parse(fs.readFileSync(r.statePath, "utf8")).tasks.find((t) => t.id === VERDICT_TASK_ID);
+    fs.appendFileSync(verdictTask.resultPath, "\n```cw:result\n{ \"summary\": ... }\n```\n", "utf8");
+    fs.writeFileSync(verdictTask.resultPath, fs.readFileSync(verdictTask.resultPath, "utf8").replace('{"summary":"stub answer"', '{"summary":stub answer'), "utf8");
+
+    const reReported = cw(["report", r.runId], dir);
+    assert.equal(reReported.status, 0, `cw report exits 0 (stderr: ${reReported.stderr})`);
+    const report = readReport(r.reportPath);
+    assert.doesNotMatch(report, /## Answer/, "a block that does not read gives no answer");
+    assert.match(report, /\{"summary":stub answer/, "the body is still under ## Results");
+    console.log("report-answer: a result block that does not read does not stop the report ok");
+  }
+
   // b. A run whose verdict task never completed (no agent: the drive
   // stops before any worker runs): no ## Answer section anywhere, and the
   // line right after the Verdict line + blank line is ## Phase Status.
