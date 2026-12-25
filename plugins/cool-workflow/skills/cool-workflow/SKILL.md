@@ -9,9 +9,9 @@ description: >-
 # Cool Workflow
 
 Cool Workflow (CW) keeps the books for AI work. An outside agent CLI does the
-work; CW records each claim with the lines it rests on, accepts only results
-whose evidence resolves to real files and lines, commits the run, and writes a
-report that anyone can check offline.
+work; CW records each claim with the lines it rests on, refuses a verdict that
+cites no evidence or a file or line that does not exist, commits the run, and
+writes a report that anyone can check offline.
 
 **CW never runs a model, never holds a key, and never uploads code.** The
 agent host still enforces OS, process and network limits.
@@ -25,6 +25,13 @@ agent host still enforces OS, process and network limits.
 - The user wants to seal a run into one file and check it later
   (`cw report bundle`, `cw report verify-bundle`).
 
+## Getting `cw`
+
+The plugin does not put `cw` on `PATH`. When `cw version` is not found,
+either install it (`npm install -g cool-workflow`; Node.js 22.13 or newer) or
+run `node <plugin>/scripts/cw.js <args>`, the same program: `<plugin>` is the
+folder two levels above the one this file is in.
+
 ## The One Loop
 
 ```text
@@ -32,9 +39,11 @@ cw -q "<question>" [-claude|-codex|-gemini|-opencode|-deepseek|-muse|-copilot|-a
 ```
 
 CW plans the `architecture-review` workflow, hands each worker to the agent,
-collects each `result.md`, refuses results without grounded evidence (retry,
-then park after three tries), makes one verifier-gated commit, and writes
-`.cw/runs/<run-id>/report.md` and `report.html`.
+collects each `result.md`, and refuses one that does not pass the gates (retry,
+then park after three tries): a verify or verdict result with no evidence, a
+P0 to P2 finding with none, a verdict that cites a missing file. It makes one
+verifier-gated commit and writes `.cw/runs/<run-id>/report.md` and
+`report.html`.
 
 Exit codes: `0` done, `2` stopped (`blocked` or parked: the report says why),
 `1` an error. After a stop, fix the cause and run
@@ -68,9 +77,10 @@ unless they are the evidence.
 
 ## Release Discipline
 
-Run `npm run release:check` (in `plugins/cool-workflow`) before handing a cut
+Only for work on cool-workflow's own repository; a user of CW needs none of
+this. Run `npm run release:check` (in `plugins/cool-workflow`) before handing a cut
 to the operator. It is a dry-run gate: docs presence, build, `dist:check`,
 purity, language policy, type check and the 5,000-line size gate, tests,
 unit tests, vendor-manifest drift, `version:sync` and `readme:check`. It
-never tags, pushes or publishes. Patch releases are tagged by CI; a minor or
-major is the operator's signed cut.
+never tags, pushes or publishes. CI tags patch and minor releases; a major
+from 1.0 is the operator's signed cut.

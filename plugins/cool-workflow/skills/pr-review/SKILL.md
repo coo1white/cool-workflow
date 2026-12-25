@@ -9,6 +9,9 @@ description: >-
 
 # PR Review
 
+This skill is for cool-workflow's own repository. What
+reviewers stop there, with reasons: the root `REVIEW.md`.
+
 ## Overview
 
 Review for correctness and release risk before style. Findings lead; summaries

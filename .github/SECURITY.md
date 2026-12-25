@@ -32,13 +32,16 @@ controls round CW.
 
 - `core` makes decisions. `shell` does file and process work. `wiring` joins
   CLI names to those mechanisms.
-- A report bundle is checked before anything in it is trusted: file hashes,
-  telemetry signatures, and the report's cited lines (`cw report
-  verify-bundle`).
+- A report bundle is checked before anything in it is trusted: file hashes, the
+  telemetry chain, and, where results are signed, the signatures and that the
+  report holds each signed result (`cw report verify-bundle`).
 - An agent process is outside the CW kernel. The host gives it sandbox and
-  approval controls. CW hands it a fixed short list of env vars (`PATH`,
-  `HOME`, `USER`, provider keys and proxy settings), checks the result
-  path, and gates what it gives back on evidence.
+  approval controls. CW hands it `PATH`, `HOME`, `USER`, `TERM`,
+  `NO_COLOR`, four XDG folder names, the proxy and CA settings,
+  and every variable whose name starts with `CW_` or a provider's prefix.
+  `AWS_`, `AZURE_` and `GOOGLE_` are among those, so cloud keys such as
+  `AWS_SECRET_ACCESS_KEY` reach the agent: unset what it should not have.
+  CW checks the result path, and gates what the agent gives back on evidence.
 - The release reviewer is separate from the release gate. The signing key stays
   with the operator and is not part of agent work.
 

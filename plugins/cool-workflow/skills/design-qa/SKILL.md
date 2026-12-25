@@ -2,7 +2,7 @@
 name: design-qa
 description: >-
   Evaluate Cool Workflow architecture, product design, operator UX,
-  context-pack, workflow-app, CLI, or release-process proposals. Use when
+  workflow-app, CLI, or release-process proposals. Use when
   Codex must decide whether a design respects FreeBSD/POLA,
   mechanism-not-policy, stable JSON surfaces, evidence, and verifier boundaries
   before implementation.
@@ -10,10 +10,12 @@ description: >-
 
 # Design QA
 
+This skill is for cool-workflow's own repository.
+
 ## Overview
 
-Design QA checks whether a proposed capability belongs in the kernel,
-userland, a manifest, a wrapper, a routine, or an eval before implementation.
+Design QA checks whether a proposed capability belongs in the core, the
+workflow app, a manifest, a wrapper, or a test before implementation.
 
 ## Workflow
 
@@ -26,7 +28,7 @@ userland, a manifest, a wrapper, a routine, or an eval before implementation.
    byte-identical unless a new opt-in surface is used.
 5. Define verifier evidence: tests, manifests, screenshots for UI, replay, or
    logs.
-6. Decide whether the work needs a new eval case or skill update.
+6. Decide whether the work needs a new test or skill update.
 
 ## Checks
 
@@ -34,7 +36,7 @@ userland, a manifest, a wrapper, a routine, or an eval before implementation.
 - Does it fail closed instead of guessing?
 - Does it avoid vendor-specific parsing in `src/`?
 - Does it keep generated files verifiable?
-- Does it have a man page or docs contract?
+- Does `docs/reference.md` say what it does?
 - Can maker and verifier run in separate worktrees?
 
 ## Output Rules

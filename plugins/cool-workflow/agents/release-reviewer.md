@@ -1,6 +1,6 @@
 ---
 name: release-reviewer
-description: Independent release reviewer for cool-workflow. MUST be invoked before any git tag is created. Reviews the diff since the previous tag with zero trust in the caller's claims. Use proactively when a release is being prepared.
+description: Independent release reviewer for cool-workflow's own repository only; never use it for a tag or release of another project. There, it MUST be invoked before an operator's cut is tagged. Reviews the diff since the previous tag with zero trust in the caller's claims.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -68,7 +68,7 @@ Default stance: REJECT until the evidence in the repo proves otherwise.
         the operator's choice of 2026-10-17); from 1.0, the major version.
      If any one is missing, it is a POLA violation → REJECT. The other
      checks above (spec accretion, test quality, mechanism-not-policy,
-     Rule of Silence, fail-closed, man-page sync) still apply in full.
+     Rule of Silence, fail-closed, doc sync) still apply in full.
 
 4. Record the verdict (this is the ONLY file you may write):
    - APPROVED:

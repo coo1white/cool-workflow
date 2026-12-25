@@ -1,4 +1,4 @@
 interface:
   display_name: "Deploy Check"
-  short_description: "Verify release and deploy readiness."
-  default_prompt: "Use $deploy-check to verify deploy readiness."
+  short_description: "Verify that a Cool Workflow release is ready."
+  default_prompt: "Use $deploy-check to verify Cool Workflow release readiness."

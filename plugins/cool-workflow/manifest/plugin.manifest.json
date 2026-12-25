@@ -1,5 +1,5 @@
 {
-  "_comment": "SINGLE SOURCE OF TRUTH for every vendor manifest. Edit THIS file, then run `npm run gen:manifests`. Do NOT hand-edit the generated vendor manifests (.claude-plugin/, .codex-plugin/, .agents/) — `npm run gen:manifests -- --check` (run by release:check) will fail if they drift from this source.",
+  "_comment": "SINGLE SOURCE OF TRUTH for every vendor manifest. Edit THIS file, then run `npm run gen:manifests`. Do NOT hand-edit the generated vendor manifests (.claude-plugin/, .codex-plugin/, .agents/, .gemini-plugin/, .opencode-plugin/) — `npm run gen:manifests -- --check` (run by release:check) will fail if they drift from this source.",
   "identity": {
     "name": "cool-workflow",
     "version": "0.5.0",
@@ -23,7 +23,7 @@
   "descriptions": {
     "short": "Receipts for AI work you can check.",
     "standard": "Keeps the books for AI work: an outside agent does the work, CW records each claim with the lines it rests on, gates the result on evidence, and writes a report you can verify offline. It never runs a model itself.",
-    "long": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, accepts only results whose evidence resolves to real lines, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds a key, and never uploads code."
+    "long": "Cool Workflow (CW) keeps the books for AI work. Ask a question with cw -q; CW plans the review, hands each step to an outside agent CLI, refuses a verdict that cites no evidence or a file or line that does not exist, commits the run, and writes report.md and report.html. cw check keeps a receipt that a command passed; cw report bundle seals a run into one file that cw report verify-bundle checks offline and fails closed. CW never runs a model, never holds a key, and never uploads code."
   },
   "interface": {
     "displayName": "Cool Workflow",
@@ -35,9 +35,9 @@
     ],
     "brandColor": "#2563EB",
     "defaultPrompt": [
-      "Use Cool Workflow to plan this as phases and agents.",
+      "Use CW to answer a question about this repository, with evidence I can check.",
       "Run the architecture review workflow with CW.",
-      "Create a reusable CW workflow for this task."
+      "Run the tests with cw check and keep a receipt."
     ]
   },
   "layout": {
@@ -57,7 +57,8 @@
     },
     "agents": {
       "plugin": ".agents/plugins/cool-workflow/plugin.json",
-      "pluginRootVar": "./"
+      "pluginRootVar": "./",
+      "skillsDir": "../../../plugins/cool-workflow/skills/"
     },
     "gemini": {
       "plugin": "plugins/cool-workflow/.gemini-plugin/plugin.json",
@@ -165,7 +166,7 @@
             "homepage": "{{identity.homepage}}",
             "license": "{{identity.license}}",
             "keywords": "{{identity.keywords}}",
-            "skills": "{{layout.skillsDir}}",
+            "skills": "{{targets.agents.skillsDir}}",
             "interface": {
               "displayName": "{{interface.displayName}}",
               "shortDescription": "{{descriptions.short}}",

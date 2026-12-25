@@ -14,8 +14,9 @@ Vendors: `-claude -codex -gemini -opencode -deepseek -muse -copilot
 -antigravity -grok`. With none, CW uses `CW_AGENT_COMMAND`, then
 `$CW_HOME/agent-config.json`, then the first of claude, codex, gemini,
 opencode, muse found on `PATH` (`CW_NO_AUTO_AGENT=1` turns that off).
-`--agent-command`, `--agent-model` and `--agent-timeout-ms` set the agent
-for one run.
+`--agent-command` and `--agent-timeout-ms` set the agent for one run;
+`--agent-model` picks the model of a `-<vendor>` agent, and fills
+`{{model}}` in a command of your own.
 
 Exit `0` done, `2` stopped (`blocked` or parked), `1` an error. `--quiet`
 hides the `[drive]` lines on stderr; stdout carries only data.
@@ -23,12 +24,12 @@ hides the `[drive]` lines on stderr; stdout carries only data.
 ## Report
 
 ```bash
-cw report [run-id] [--show|--open]
-cw report bundle <run-id> [--output FILE] [--with-trust-key PEM] [--extract-report FILE]
+cw report [run-id] [--repo PATH] [--show|--open]
+cw report bundle <run-id> [--repo PATH] [--output FILE] [--with-trust-key PEM] [--extract-report FILE]
 cw report verify-bundle <bundle> [--pubkey PEM] [--strict-signatures] [--require-signatures] [--extract-report FILE]
 ```
 
-With no run id, `cw report` takes the latest run. `verify-bundle` exits 1 on
+With no run id, `cw report` takes the run worked on last. `verify-bundle` exits 1 on
 any failed check and lists them in `failedChecks`.
 
 ## Check
@@ -56,13 +57,14 @@ cw help [command]
 
 ## Release & maintenance npm scripts
 
-Run in `plugins/cool-workflow`:
+Only for work on cool-workflow's own repository. Run in
+`plugins/cool-workflow`:
 
 ```bash
 npm run build          # tsc to dist/ (commit dist/)
 npm run check          # type check + the 5,000-line src/ size gate
 npm run test:unit      # unit tests
-npm test               # smoke tests
+npm test               # a fast sample of the smoke tests
 npm run version:sync   # version agrees across surfaces
 npm run release:check  # dry-run release gate; never tags, pushes or publishes
 ```

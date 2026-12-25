@@ -13,7 +13,7 @@ The loop is: ask, read, check, verify, resume.
 ```bash
 cw check -- npm test                       # keep a receipt that the tests passed
 cw -q "What are the risks here?" -claude   # ask; get a cited report
-cw report --show                           # read the newest report
+cw report --show                           # read the report of the last run
 cw report bundle <run-id>                  # seal the run into one file
 cw report verify-bundle <run-id>.cwrun.json
 cw --resume --run <run-id>                 # finish a run that stopped
@@ -92,9 +92,10 @@ cw -q "<question>" [-<vendor>] [--repo PATH] [--json] [--quiet] [--verbose] [--n
 ```
 
 `cw -q` runs the `architecture-review` workflow on a repository (default:
-the current folder). It plans the tasks, hands each one to your agent,
-takes each result only when its evidence holds, makes one
-verifier-gated commit, and writes the report.
+the current folder, which must then be inside a git project; `--repo` takes
+any folder). It plans the tasks, hands each one to your agent, takes each
+result only when its evidence holds, makes one verifier-gated commit, and
+writes the report.
 
 | Flag | What it does |
 |---|---|
@@ -106,7 +107,7 @@ verifier-gated commit, and writes the report.
 | `--agent-timeout-ms N` | Kill an agent after N ms (`CW_AGENT_TIMEOUT_MS`; default 10 minutes; at most 24 days). Text that is not a number of ms is refused, exit 1. |
 | `--json` | Print the result as one JSON object on stdout. |
 | `--quiet` | No `[drive]` progress lines. Agent output is not changed. |
-| `--verbose` | Show the agent's full narration live (`CW_VERBOSE=1`). |
+| `--verbose` | Show the agent's full narration in its live view (`CW_VERBOSE=1`). See [Live output](#live-output). |
 | `--no-color` | No color (`NO_COLOR` and `CW_NO_COLOR` do the same). |
 | `--no-open` | Do not open `report.html` at the end (`CW_NO_OPEN=1`). |
 | `--resume --run <id>` | Finish a run that stopped. See [Resume a run](#resume-a-run). |
@@ -126,14 +127,17 @@ question -> plan (the app's phases and tasks)
   pass the text after it off as CW's.
 - The agent writes `result.md`. CW reads it and runs the
   [accept gates](#accept-gates).
-- A refused result is tried again. Its reason goes at the top of the next
-  `input.md`, under "## Previous Attempt", on one line. After 3 tries the worker is
-  parked and the run stops `parked`.
+- A failed agent or a refused result is tried again. The reason goes into
+  the next `input.md`, below the task, under "## Previous Attempt", on one
+  line. After 3 tries the worker is parked and the run stops `parked`. An
+  agent that ran past its time limit is parked at once.
 - A parallel phase runs up to the workflow's `maxConcurrentAgents` agents at
-  once.
+  once (12). Map and Assess run together in one round; Verify and Verdict
+  are one agent each.
 - When every worker is accepted, CW makes one commit, gated on the verdict
   task. See [The commit gate](#the-commit-gate).
-- The report is written in every case, also when the run stops.
+- The report is written in every case, also when the run stops. Only a
+  second Ctrl-C leaves it as it was.
 - On a TTY, with no `--json`, CW opens `report.html` in your browser at the
   end. `CW_OPENER` names the program that opens it; by default `open` on
   macOS and `xdg-open` elsewhere.
@@ -144,46 +148,59 @@ question -> plan (the app's phases and tasks)
 |---|---|
 | 0 | The run is complete. |
 | 2 | The run stopped `blocked` or `parked`. The report was still written. |
-| 1 | CW refused or could not start: bad input, no such run, no folder. |
+| 1 | CW refused or could not start: bad input, no such run, no folder, no git project. |
+| 129, 130, 143 | A closed terminal (129), or a second Ctrl-C (130) or SIGTERM (143), ended CW at once. The first Ctrl-C or SIGTERM stops the run with exit 2. |
 
 A run with no agent set up is still made. It ends `blocked`, exits 2, and
-says how to set an agent (`CW_AGENT_COMMAND`, or `-claude`).
+says how to set an agent: `-claude` on the `Next:` line, `-claude` or
+`CW_AGENT_COMMAND` in the JSON `hint`.
 
 ### `--json`
 
-`cw -q --json` prints one object. Its keys do not change shape between
-releases. `status` is `complete`, `blocked` or `parked`. `commitId` is
-`state-0001` when the run committed. `resumedFrom` is there when the run
-was resumed, and `reopenedWorkers` when `--resume` reopened parked workers.
+`cw -q --json` prints one object; so does `cw -q` with its output piped.
+`status` is `complete`, `blocked` or `parked`. `commitId` is `state-0001`
+when the run committed. `resumedFrom` is there when the run was resumed, and
+`reopenedWorkers` when `--resume` reopened parked workers. `hint` is there
+when the run stopped; it names the next command.
 A refused final commit is a step with action `commit` and status
 `blocked`; its reason starts `final commit refused:`.
 
 ### Live output
 
-Everything for people goes to stderr. stdout carries only data.
+Progress, prompts and errors go to stderr. stdout carries the result: JSON
+when piped or with `--json`, a short summary on a TTY.
 
-- On a TTY, `[drive]` lines name each phase and each agent as it starts:
-  `[drive] ==> <Phase> (<done>/<total>)`. The agent wrapper draws the
-  agent's live view.
+- On a TTY, `[drive]` lines name each agent as it starts, and count each
+  phase: `[drive] ==> Verify » (0/1)` while it has work left,
+  `[drive] ==> Verify ✓ (1/1)` when it is done.
+- An agent that runs alone (Verify, Verdict, a last retry) has the
+  terminal: its wrapper draws a live view. Agents that run side by side
+  show only the `[drive]` lines.
 - Piped, nothing is shown unless `CW_DRIVE_PROGRESS=1` (the `[drive]`
-  lines) or `CW_AGENT_STREAM=1` (the wrapper's plain trace).
-  `CW_NO_STREAM=1` turns the agent's stream off.
+  lines) or `CW_AGENT_STREAM=1` (the wrapper's plain trace, also only for
+  an agent that runs alone). `CW_NO_STREAM=1` turns the agent's stream off.
 - While a round waits, a line `[drive]   … <Phase> still working — 20s` is
   added every `CW_DRIVE_TICK_MS` ms (10 s by default; `0` turns it off).
+  With more than one agent it also says how long they have been quiet. It
+  is not added while a live view is on the screen.
 - A failed try with tries left says why:
   `[drive] ✗ <task> (<phase>) — agent hop failed: ...; trying again (2/3)`.
-- The wrapper always writes the agent's full narration to `transcript.md`,
-  next to the worker's `result.md`.
-- The end: `✓ Report: <path>`, `✓ Status: complete — N/N workers`, and one
-  `Next:` line. `!` replaces `✓` when the run is not complete.
+- The wrapper writes the agent's full narration to `transcript.md`, next to
+  the worker's `result.md`, also when nothing is shown. There is none when
+  CW killed the agent at its time limit, or for `-claude` with
+  `CW_NO_STREAM=1`.
+- The end, on a TTY: `✓ Report: <path>`, `✓ Status: complete — N/N workers`,
+  and the next command. `!` replaces `✓` when the run is not complete;
+  then `Why:` gives the reason (not on a run with no agent set up).
 
 ### Where things are kept
 
 ```text
 .cw/runs/<run-id>/state.json          the run (schema 2)
-.cw/runs/<run-id>/workers/<id>/       input.md, manifest.json, result.md, transcript.md, logs/
+.cw/runs/<run-id>/workers/<id>/       input.md, manifest.json, result.md; from the wrapper
+                                      transcript.md; after a failure logs/
 .cw/runs/<run-id>/results/            accepted results
-.cw/runs/<run-id>/telemetry.json      the signed telemetry ledger
+.cw/runs/<run-id>/telemetry.json      the telemetry ledger, one hash-chained record per accepted result
 .cw/runs/<run-id>/commits/            the verifier-gated commit snapshot
 .cw/runs/<run-id>/receipts/           receipts the run cited
 .cw/runs/<run-id>/report.md           the report (and report.html)
@@ -197,10 +214,13 @@ $CW_HOME/agent-config.json            a saved agent setup (optional)
 
 ### State safety
 
-- Every write to run state is atomic: CW writes a temp file in the same
-  folder, then renames it over the target. A crash leaves the old bytes or
-  the new bytes, never a torn file. `state.json` and `telemetry.json` are
-  also fsync'd before the rename (`src/shell/fs-atomic.ts`).
+- `state.json`, `telemetry.json`, `manifest.json`, receipts and the commit
+  snapshot are written atomically: CW writes a temp file in the same folder,
+  then renames it over the target. A crash leaves the old bytes or the new
+  bytes, never a torn file. `state.json` and `telemetry.json` are also
+  fsync'd before the rename (`src/shell/fs-atomic.ts`). The Markdown and
+  HTML files are written in place. If a crash cuts a report short, run
+  `cw report` to write it anew.
 - One process drives a run at a time. `cw -q` and `cw --resume` hold
   `.cw/runs/<run-id>/drive.lock`. A second process is refused at once with
   the holder's pid. It never waits and never writes.
@@ -253,7 +273,11 @@ commit, a Ctrl-C. Fix the cause, then resume. CW runs the parked workers
 again, each with a fresh budget of 3 tries, and tries the commit again.
 Work that was accepted is kept.
 
-- Run it in the project folder, or add `--repo <path>`.
+- Run it in the project folder, or add `--repo <path>`. A run stays with
+  the folder it was made in: once that folder is moved, resume refuses it.
+- The run does not keep your choice of agent: give the same `-<vendor>` or
+  `--agent-command` again. Without one, CW picks the agent in the order
+  under [Agents and wrappers](#agents-and-wrappers).
 - Ctrl-C stops after the current step and prints the resume line. A second
   Ctrl-C, or closing the terminal, exits at once and kills the agents still
   at work.
@@ -262,7 +286,8 @@ Work that was accepted is kept.
   `CW_AGENT_TIMEOUT_MS`, or check the agent command.
 - When a worker fails, `Why:` gives the reason and the agent's last stderr
   line. The full stderr tail of the last try, with keys hidden, is in
-  `<workerDir>/logs/agent-stderr.log`.
+  `<workerDir>/logs/agent-stderr.log`. An `--agent-command` that runs alone
+  on a TTY has printed it there instead.
 
 ## Read the report
 
@@ -272,7 +297,8 @@ cw report [run-id] --show    print report.md
 cw report [run-id] --open    open report.html in the browser
 ```
 
-With no run id, `cw report` uses the newest run under `./.cw/runs/`.
+With no run id, `cw report` uses the run under `./.cw/runs/` that was
+worked on last, so a run you just resumed comes before a newer one.
 `--run <id>` names a run too; an empty one is refused. `--repo PATH` (or
 `-r`, `-d`, `--dir`) reads the runs of that folder; a path that is no folder
 is refused. With no run at all it prints
@@ -282,7 +308,10 @@ saved files each time. Making it never runs a command and never asks git.
 `report.md` has these parts, in order:
 
 - **Header**: run id, workflow, times, repository, question, loop stage,
-  and `Verdict:` (`PASS`, `RUNNING`, `FAILED` or `QUEUED`).
+  and `Verdict:`, which counts workers only. `PASS`: every one is accepted.
+  `FAILED`: one is parked. `RUNNING`: some are done or under way, also when
+  the run stopped there. `QUEUED`: none has started. Whether the run
+  committed is in "## State Commits".
 - **## Answer**: the verdict task's summary and its evidence, one
   `path:line` (or `receipt:<id>`) per line, and where the full result is.
   Missing when no verdict task finished. A heading mark in the summary is
@@ -301,7 +330,7 @@ saved files each time. Making it never runs a command and never asks git.
   how many evidence items it has.
 
 `report.html` is the same text, styled. `--json` on `cw report` prints
-`{ "path": ... }`.
+`{ "path": ... }`, or `{ "runId": null }` when there is no run.
 
 ## Check: `cw check`
 
@@ -365,11 +394,23 @@ Piped, or with `--json`, it prints one JSON object: `schemaVersion`, `ok`,
 
 ### Test runs in Claude Code
 
-With CW installed as a Claude Code plugin, a test run the agent starts
-gets a receipt by itself. A `PreToolUse` hook on the Bash tool
-(`scripts/auto-receipt-hook.mjs`) changes a plain test command into
-`cw check --tee -- <the same command>`, so the agent sees the same output
-and exit code, plus the receipt line.
+Install the plugin once, in a Claude Code session:
+
+```text
+/plugin marketplace add coo1white/cool-workflow
+/plugin install cool-workflow@cool-workflow
+```
+
+In a shell, put `claude` in front in place of the `/`: `claude plugin
+marketplace add ...`. The plugin does not bring `cw`: install that too
+([Install](#install)). If the install summary says so, run
+`/reload-plugins`. Claude Code's own page: [Install and manage
+plugins](https://code.claude.com/docs/en/plugins/install).
+
+From then on, a test run the agent starts gets a receipt by itself. A
+`PreToolUse` hook on the Bash tool (`scripts/auto-receipt-hook.mjs`)
+changes a plain test command into `cw check --tee -- <the same command>`,
+so the agent sees the same output and exit code, plus the receipt line.
 
 - Changed: one simple command that starts with `npm test`, `npm run
   test…`, `pnpm`/`yarn`/`bun` `test` or `run test…`, `npx vitest`, `npx
@@ -512,23 +553,32 @@ only verified state becomes committed state
 A worker's `result.md` is data. CW refuses it, and tries the worker again,
 when:
 
+- there is no `result.md`;
 - `result.md` is not a plain file (a symlink, a pipe, a folder), or resolves
   outside the worker's folder;
 - its last `cw:result` block is not valid JSON (one cut short is not), or
   is null, a number or a text;
 - it names a `cw:result` block, but none starts on a line of its own;
-- a task that needs evidence cites none that is grounded (a `path:line`
-  locator, a URL, or a `namespace:value` token, not free text);
+- a task that needs evidence (the Verify and the Verdict task) cites none
+  that is grounded: a `path:line` locator, a URL, or a `namespace:value`
+  token, not free text;
 - a P0, P1 or P2 finding has no grounded evidence of its own (in a finding
   that is one sentence, the words critical, high and medium count too);
-- a repository review cites mostly CW's own `.cw/` run files;
+- two or more of the files it cites, and at least half of them, are CW's own
+  run files under `.cw/`;
 - a cited receipt fails a check in [Citing a receipt](#citing-a-receipt);
-- the verdict cites a file that is not on disk, or a line past its end.
+- the verdict's `evidence` names a file that is not on disk, or the verdict
+  cites, there or in a finding, a line past the end of a file.
 
 After 3 refusals the worker is parked and the run stops.
 
 `results/<task>.md` is the text these checks read. A process the agent left
 running cannot change it by writing `result.md` again afterwards.
+
+"Grounded" is a check of shape: any entry with a `/` in it, or with a file
+ending, passes. Only the verdict's files are looked up on disk, and a path
+with a space in it only when it ends with a line (`my docs/a.md:3`). So read
+what a finding cites; CW does not say that the lines bear it out.
 
 ### The commit gate
 
@@ -553,37 +603,48 @@ The commit is one entry in the run's `commits` list, and a snapshot in
 }
 ```
 
-`evidence` is copied from the verdict task's accepted result. A refused
-commit's reason starts `final commit refused:` and has one of these codes:
+These are the main fields; the entry also holds its time and the full paths
+of the run's files. In the snapshot it is under `commit`, next to the list
+of `tasks`. `evidence` is copied from the verdict task's accepted result.
+
+The same checks run when the verdict's result is taken in, so a bad
+citation is retried and parked there first. The commit gate is the last
+line: it refuses when the code changed after that, for one while the run
+was stopped. The reason starts `final commit refused: Verifier task <id>`
+and goes on with one of:
 
 ```text
-commit-verifier-missing-evidence
-commit-verifier-evidence-ungrounded
-commit-verifier-evidence-unresolvable
-commit-verifier-evidence-past-end
-commit-rationale-empty-capture
-commit-verifier-receipt-refused
+cites file evidence that does not resolve on disk: <locators>
+cites a line past the end of its file: <path>:<line> (<path> has <n> lines)
+cites a receipt CW cannot accept: <reason>. Next: <command>
 ```
 
-`commit-verifier-evidence-unresolvable` and
-`commit-verifier-evidence-past-end` follow
-`CW_REQUIRE_RESOLVABLE_EVIDENCE` (on by default): a file locator must name
-a file on disk, and a `path:line`, `path:a-b` or `path:a,b` locator lines inside it.
+Three more (`has no evidence`, `evidence is not grounded`, `cannot back a
+commit`) come up only when `state.json` itself was edited.
+
+At both gates a file locator must name a file on disk, and a `path:line`,
+`path:a-b` or `path:a,b` locator lines inside it.
 Lines start at 1. `path:line:col` is read as `path:line`, and `path#L3` or
 `path#L3-L5` as `path:3` or `path:3-5`. Backticks round a locator, or a note
 after `path:line`, do not hide it from these checks; `host.com:443 is up`
 and `tests/unit:46 passed` name no file.
-The reason reads `Verifier task <id> cites a line past the end of its
-file: <path>:<line> (<path> has <n> lines)`. The same checks run when the
-verdict's result is taken in, so a bad citation is retried and parked
-there first. The commit gate is the last line.
+`CW_REQUIRE_RESOLVABLE_EVIDENCE=0` turns both off when the verdict is taken
+in, but at the commit only the first: a line past the end still blocks the
+run there.
 
 ## Verify a bundle
 
-A bundle is one file, `<run-id>.cwrun.json`. It holds a run's report, its
-results, its receipts and its telemetry ledger, with a digest for each
-file. Anyone can check it offline with one command: no source repo, no
-`.cw` folder, no key handed over on the side.
+A bundle is one file, `<run-id>.cwrun.json`. It holds the run's folder, with
+a digest for each file: the report, the results, the receipts, the
+telemetry ledger, the commit and all of `workers/`. Only `state.json`, lock
+files and temp files stay out. Anyone can check it offline with one
+command: no source repo, no `.cw` folder, no key handed over on the side.
+
+Whoever gets a bundle gets your question, every prompt and answer with the
+code they quote, what agents left in `artifacts/` and `logs/`, the command
+and last output lines of each cited receipt, and the full paths on your
+machine, which often hold your user name. Nothing is taken out, and the
+contents are base64, not encrypted.
 
 ```text
 cw report bundle <run-id> [--repo PATH] [--output FILE] [--with-trust-key PEM] [--extract-report FILE]
@@ -592,18 +653,24 @@ cw report verify-bundle <bundle> [--pubkey PEM] [--strict-signatures] [--require
 
 - `cw report bundle` writes the bundle (default: `<run-id>.cwrun.json` in
   the current folder), then verifies it at once. It exits 1 when the bundle
-  would not verify, so a bad bundle is never handed on. `--repo` names the
-  folder the run is in; the files are still written from the current folder.
+  does not verify; the file is still there, so do not send it. `--repo` names
+  the folder the run is in; the files are still written from the current folder.
   `--with-trust-key` embeds an ed25519 PUBLIC key (default:
   `CW_AGENT_ATTEST_PUBKEY`). CW never exports a private key: given one, or a
   key it cannot read, it stops with exit 1 and writes no bundle.
   `PEM`, here and for `--pubkey`, is the path of a key file. Key text works
   too, but only with `=` (`--pubkey="$(cat key.pub)"`), as it starts with `-`.
-  `CW_MAX_RUN_ARCHIVE_BYTES`, `CW_MAX_RUN_ARCHIVE_FILES` and
-  `CW_MAX_RUN_ARCHIVE_CONTENT_BYTES` cap its size.
-- `cw report verify-bundle` exits 1 whenever `ok` is false, so
-  `cw report verify-bundle <file> && ship` cannot pass on a forgery. A
-  malformed bundle gives the same JSON, with the error text as the code of
+- `CW_MAX_RUN_ARCHIVE_BYTES` (the bundle file), `CW_MAX_RUN_ARCHIVE_FILES`
+  (files in it) and `CW_MAX_RUN_ARCHIVE_CONTENT_BYTES` (their bytes, decoded)
+  cap what both commands accept: a bundle over one fails (`archive-limit`).
+  None is set by default.
+- `cw report verify-bundle` exits 1 whenever `ok` is false. An unsigned
+  bundle can be edited and its digests made again, and `ok` stays true. In a
+  script, name the signer's key:
+  `cw report verify-bundle <file> --require-signatures --pubkey <key> && ship`.
+  That stops a change to any finding still signed; one whose signature was
+  taken out can be changed (see [Turn signing on](#turn-signing-on)).
+- A malformed bundle gives the same JSON, with the error text as the code of
   a `bundle` entry in `failedChecks` when no other check names it. The command
   writes nothing but the `--extract-report` file, which must be under the
   current folder (or `--cwd`), links followed; any other place fails
@@ -614,9 +681,10 @@ cw report verify-bundle <bundle> [--pubkey PEM] [--strict-signatures] [--require
 What `verify-bundle` checks:
 
 1. **Archive bytes.** Every file's sha256, and the manifest digest, match.
-2. **Telemetry ledger.** `telemetry.json` holds one record per agent hop,
-   each hash-chained to the one before. The chain is worked out again; a
-   broken link fails. A bundle with no `telemetry.json` passes this check.
+2. **Telemetry ledger.** `telemetry.json` holds one record per accepted
+   result, each hash-chained to the one before. The chain is worked out
+   again; a broken link fails. A bundle with no `telemetry.json`, or with
+   the last records taken off, passes this check.
 3. **Signatures.** Each signed telemetry record is checked again with
    ed25519. Key order: `--pubkey`, then the bundle's embedded key, then
    `CW_AGENT_ATTEST_PUBKEY`. A `--pubkey` that differs from the embedded
@@ -628,15 +696,23 @@ What `verify-bundle` checks:
 4. **Report, result and signature agree.** For each record whose signature
    covers a result digest, the result file must hash to that digest, and
    `report.md` must hold the result under its own `### <taskId>` part.
-   Editing the report, the result, or both into one matching lie fails.
+   Editing a signed result there, in its own file, or in both to match,
+   fails. The rest is not compared with anything: a changed `## Answer`, a
+   line added after a result, any change to `report.html`, or another run id
+   on the bundle passes once the digests are made again. The exact signed
+   texts are the bundle's `results/<task>.md` files.
 5. **Receipts.** Each `receipts/<id>.json` must be intact and record
    exit 0. A failure shows as `receipt-tampered:<id>` or
    `receipt-failed:<id>` in `failedChecks`.
 
 `trustLevel` is `"signed"` only when at least one result-covering
-signature checked out, none failed, and check 4 held. Otherwise it is
-`"unsigned"`. With no key, signatures are not checked and the intact chain
-decides `ok`. `--strict-signatures` refuses that case.
+signature checked out, none failed, and checks 4 and 5 held. Otherwise it is
+`"unsigned"`. It says nothing of checks 1 and 2, so a broken bundle can read
+`"signed"`: go by `ok` first. `"unsigned"` is what you get by default:
+nothing is signed until you [turn signing on](#turn-signing-on). With no
+key, signatures are not checked and checks 1, 2 and 5 decide `ok`.
+`--strict-signatures` refuses a bundle that holds signed records when there
+is no key to check them; it lets one with no signed record pass.
 `--require-signatures` refuses any `"unsigned"` bundle.
 
 `--json` keys:
@@ -651,8 +727,9 @@ decides `ok`. `--strict-signatures` refuses that case.
   `trustLevel`, `reportFindingsVerified`, `failedChecks` (and
   `reportExtractedTo`).
 
-Read a green verdict as "the signed findings are present and unaltered",
-nothing more. See [Trust model](#trust-model).
+Read a green `signed` verdict as "the findings signed with this key are
+present and unaltered", and a green `unsigned` one as "the parts of this
+file still match each other", nothing more. See [Trust model](#trust-model).
 
 ## Trust model
 
@@ -664,11 +741,16 @@ hold, and it is also their limit.
 
 ### What is signed
 
-The agent wrapper signs its usage report and the digest of the result it
-wrote, with its own ed25519 private key, over
-`{ usage, runId, taskId, promptDigest }`. The binding to this run, task
-and prompt means a signature cannot be reused on another hop. The prompt
-digest is that of `input.md` as CW wrote it, worked out before the agent
+By default, nothing: `-claude` and the other agent flags start wrappers
+that do not sign. Once you [turn signing on](#turn-signing-on), a signing
+wrapper signs, with your ed25519 private key,
+`{ usage, runId, taskId, promptDigest, resultDigest }`: the usage the agent
+reported, and the sha256 of the worker's `input.md` and `result.md`. The
+binding to this run, task and prompt means a signature cannot be reused on
+another hop. A signature with no `resultDigest` in it still counts as
+`attested`, but it does not make a bundle `signed`.
+
+CW takes the prompt digest when it writes `input.md`, before the agent
 starts: if the agent changes `input.md`, a signature made over the changed
 text reads `unattested`.
 
@@ -686,26 +768,89 @@ states, and never moves one up to "trusted" quietly:
 The model id is what the agent said about itself (`agent-self-reported`)
 or `absent`. CW never checks the claim.
 
+### Turn signing on
+
+The two scripts come with every install, next to the agent wrappers. Make
+a key pair once, outside any repository:
+
+```bash
+A="$(node -p 'path.dirname(fs.realpathSync(process.argv[1])) + "/agents"' "$(command -v cw)")"
+node "$A/cw-attest-keygen.js" --out-dir "$HOME/.cw-keys"
+```
+
+It writes `cw-attest.key` (private) and `cw-attest.pub` (public). A second
+run into the same folder is refused, exit 1: it never writes over a key.
+Then, before a run (in a new terminal, set `A` again first):
+
+```bash
+export CW_AGENT_ATTEST_PRIVKEY="$HOME/.cw-keys/cw-attest.key"
+export CW_AGENT_ATTEST_PUBKEY="$HOME/.cw-keys/cw-attest.pub"
+export CW_AGENT_COMMAND="node $A/cw-attest-wrap.js --manifest {{manifest}} -- node $A/claude-p-agent.js {{input}} {{result}}"
+cw -q "How does auth work?"
+cw report --show | grep attestation:
+```
+
+The wrapper signs with the first key and CW checks with the second. The
+last line should count every hop as `attested`. If it does not:
+
+- An agent flag such as `-claude` takes the place of `CW_AGENT_COMMAND`, so
+  leave it off. For another agent, name its wrapper in `$A` in place of
+  `claude-p-agent.js`.
+- Set the public key before the run. A result taken in without it is
+  `unattested`, and a key set later does not change that.
+- Only a result with a usage report is signed. The Copilot and Antigravity
+  wrappers report none, so their hops stay `absent`.
+- CW splits `CW_AGENT_COMMAND` at white space, so no path in it may have a
+  space.
+
+`cw report bundle` embeds the key `CW_AGENT_ATTEST_PUBKEY` names, or the one
+you give with `--with-trust-key "$HOME/.cw-keys/cw-attest.pub"`. Send
+`cw-attest.pub` to the reader by another way than the bundle. The reader
+runs the second line, with the path of their own copy:
+
+```bash
+cw report bundle <run-id>
+cw report verify-bundle <run-id>.cwrun.json --require-signatures --pubkey "$HOME/.cw-keys/cw-attest.pub"
+```
+
+It should say `trust: signed` and count every hop, such as `14/14`. A
+finding changed under its signature now fails with exit 1. Two things to
+watch:
+
+- `--pubkey` matters. Without it the key inside the bundle is used, and
+  someone who changes the findings can sign them again with a key of their
+  own and embed that one.
+- So does the count. One good signature is enough for `signed`: someone who
+  takes the other signatures out can change those findings, and the line
+  then says `1/1`. Tell the reader the count too.
+
+Keep `cw-attest.key` out of the repository, which agents read, and out of
+`.cw/`, whose run folders go into bundles. CW never reads the private key,
+and the wrapper takes its variable away from the agent. But the agent runs
+as you, so one that looks for the file can read it: a signature keeps out a
+person who does not hold your key, not the agent on your own machine.
+
 ### What is chained
 
-`telemetry.json` holds one record per agent hop. Each record chains to the
-one before through its hash; the chain starts from `sha256(runId)`.
-Verification works out every hash again and never trusts a stored one. A
-changed, reordered, removed or cut-short record breaks the chain. A ledger
-that is there but cannot be parsed fails closed. This needs no key and no
-network.
+`telemetry.json` holds one record per accepted result; a refused try leaves
+none. Each record chains to the one before through its hash; the chain
+starts from the sha256 of `cw-telemetry-ledger:<run-id>`. Verification works
+out every hash again and never trusts a stored one. A record that was
+changed, moved, or taken out from the start or the middle breaks the chain.
+Records taken off the end do not: a finished run has 14. A ledger that is
+there but cannot be parsed fails closed. This needs no key and no network.
 
 ### What a green check proves
 
 1. **Who said it.** Each `attested` number was signed by the holder of the
    private key, for that run, task and prompt.
-2. **Not changed since.** The ledger has not been edited, reordered, cut
-   short or had records taken out, as far as a chain the writer can work
-   out again can show (see 3 below).
+2. **Not changed since.** The ledger has not been edited or reordered, and
+   no record but the last ones was taken out, as far as a chain the writer
+   can work out again can show (see 3 below).
 3. **Anyone can check it.** `cw report verify-bundle` works on your own
-   machine, offline, with only the public key.
-4. **CW made nothing up.** CW holds no private key and calls no model. It
-   cannot sign, and it cannot invent a usage number.
+   machine, offline, with only the bundle and the public key.
+4. **CW made nothing up.** CW never reads the private key and calls no model.
+   It cannot sign a finding, and it cannot invent a usage number.
 
 ### What it does not prove
 
@@ -735,13 +880,19 @@ bundle is kept. CW cannot make that party itself.
 ### What an agent gets
 
 CW starts the agent argv-style (`shell: false`), in the repository folder,
-with stdin closed and a short, fixed env: `PATH`, `HOME`, `USER`, `TERM`,
-`NO_COLOR`, the folders an agent CLI may keep its login in
-(`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`),
-provider-key names (`CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `GEMINI_`,
-...) and the proxy and CA settings. These are never passed on, whatever
-their prefix (`CW_NEVER_FORWARD_ENV` in
-`src/shell/execution-backend/local.ts`):
+with nothing on stdin, and with only this of your env:
+
+- `PATH`, `HOME`, `USER`, `TERM`, `NO_COLOR`, and the proxy and CA settings;
+- the folders an agent CLI may keep its login in: `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`;
+- every name that starts with `CW_`, `ANTHROPIC_`, `CLAUDE_`, `OPENAI_`,
+  `GEMINI_`, `DEEPSEEK_`, `CODEX_`, `GOOGLE_`, `COHERE_`, `MISTRAL_`,
+  `OLLAMA_`, `AZURE_` or `AWS_`. That takes in cloud keys such as
+  `AWS_SECRET_ACCESS_KEY`: unset what the agent should not have.
+
+A key under another name (`GITHUB_TOKEN`, `XAI_API_KEY`) does not reach the
+agent. These are never passed on, whatever their prefix
+(`CW_NEVER_FORWARD_ENV` in `src/shell/execution-backend/local.ts`):
 
 - `CW_RELEASE_VERDICT_PRIVKEY`: the release verdict signing key;
 - `CW_CHECK_PRIVKEY`: the receipt signing key;
@@ -753,19 +904,20 @@ it out of the env of the program they start, and `CW_AGENT_ATTEST_PUBKEY` too,
 as its path names the folder the pair was made in. When its value is a file
 path, keep that file where the agent has no reason to read.
 
-CW keeps no record of the command line it ran, so a key given there lands
-in none of its files.
-
-In `logs/agent-stderr.log` and `transcript.md`, text that looks like a
-credential is cut to its first 4 characters and `***[REDACTED]`: known key
-shapes (OpenAI, Anthropic, xAI, Groq, Google, AWS, GitHub, GitLab, Slack,
+CW does not write the agent's command line into the run. When an agent
+fails, up to 4 KB of its stderr is kept in the worker's
+`logs/agent-stderr.log`. In that log and in `transcript.md`, text that looks
+like a credential is cut to its first 4 characters and `***[REDACTED]`: known
+key shapes (OpenAI, Anthropic, xAI, Groq, Google, AWS, GitHub, GitLab, Slack,
 Stripe, npm, Hugging Face, JWT), private key blocks, `Authorization`
 headers, `--token <value>` flags, the login in a URL, and `name=value` or
 JSON pairs named like `api_key`, `token`, `secret` or `password`. A short
 word or number after `token:` or `api key:` counts as plain text and stays.
 It works by shape, so a secret with no such shape or name stays too.
 `result.md` is the agent's answer, which a signature may cover, and is never
-changed. Read a log, a report or a bundle before you share it.
+changed: a secret in it stays in the report. A receipt holds the command
+`cw check` ran, and its last output lines, as they were. Read a log, a report
+or a bundle before you share it.
 
 CW is not an OS sandbox. The only limit CW enforces itself is that
 `result.md` is a plain file inside its worker folder. Reads,
@@ -775,32 +927,46 @@ network and processes are the agent host's job.
 
 Every command keeps to these. Scripts may rely on them.
 
-1. **Streams.** stdout is data: the JSON result when piped or with
-   `--json`. stderr is for people: progress, prompts, errors. A piped run
-   that goes well writes nothing to stderr. Piped output has no escape
-   bytes and no `\r`; only `cw report --show` gives `report.md` as it is.
-   On a terminal, a control or bidi character in text CW did not write (an
-   agent's result, a stored receipt, a received bundle) shows as its
-   `\uXXXX` code, so it cannot move the cursor, hide a line or set the
-   title. A line break in a value shown on one line becomes a space, or
-   `\u000a` in an error or a command to run again.
-2. **Line forms.** An error is `cw: <what went wrong>`, then
-   `Try: <command>`. Every stop names one next command. Going on with a run
-   is always `cw --resume --run <id>`.
+1. **Streams.** stdout is the result; stderr is progress, prompts and
+   errors. Piped or with `--json`, the result is JSON; on a TTY it is a
+   short text for people. Four commands print text when piped too:
+   `cw version`, `cw help`, `cw report` and `cw report verify-bundle` (the
+   last two take `--json`). `cw check --tee` gives stdout to the command it
+   runs and puts its own line on stderr. Any other piped run that goes well
+   writes nothing to stderr, unless you turn it on (see
+   [Live output](#live-output)). A pipe gets no escape bytes and no `\r`
+   of CW's own. Text CW did not write (an agent's result, a stored receipt,
+   a received bundle) goes into a pipe as it is; on a terminal each control
+   or bidi character in it shows as its `\uXXXX` code, so it cannot move the
+   cursor, hide a line or set the title. A line break in a value shown on
+   one line becomes a space, or `\u000a` in an error or a command to run
+   again.
+2. **Line forms.** An error is `cw: <what went wrong>`. When CW knows the
+   next command, a second line gives it: `Try: <command>`. Most usage
+   errors have no such line; the message says what is missing. A run that
+   stopped and a check name one next command: on a TTY in the text, in the
+   JSON as `hint` (run) or `next` (check). A stopped run goes on with
+   `cw --resume --run <id>` and the same agent flag.
 3. **Exit codes.** `0` done; `1` refused or failed; `2` a run that stopped
-   with its report written. No other code.
+   with its report written; `129`, `130` or `143` when a closed terminal,
+   Ctrl-C or SIGTERM ended CW at once (in a run, only the second Ctrl-C or
+   SIGTERM does). `cw check --tee` is apart:
+   it gives back the exit code of the command it ran.
 4. **Stable shapes.** `--json` keys, exit codes and flags do not change
-   shape. Human text and HTML may change. A later release may add a JSON
-   field; do not depend on field order.
+   shape in a patch release. While CW is on 0.x, a new minor version (0.5
+   to 0.6) may break one: see [Removed surfaces](#removed-surfaces). Human
+   text and HTML may change. A later release may add a JSON field; do not
+   depend on field order.
 5. **Color.** Only on a TTY; stdout and stderr are each asked about their
    own text. Off with `NO_COLOR`, `CW_NO_COLOR`, `--no-color` or
-   `TERM=dumb`; forced with `FORCE_COLOR`. The first four also hold for a
-   wrapper's live view; `FORCE_COLOR` is not passed on to the agent. Color
-   is never the only sign: `✓` and `!` say the same.
-6. **Lines, not redraws.** CW adds lines at the end; a sign of life is a
-   new line, at least every 10 s while an agent works. (A wrapper's live
-   view of its own agent may redraw in place on a TTY, but not with
-   `TERM=dumb`: there it draws nothing.)
+   `TERM=dumb`, which also hold for a wrapper's live view. Forced with
+   `FORCE_COLOR`, also into a pipe, but not for the agent, which does not
+   get that name. `NO_COLOR` wins over `FORCE_COLOR`. JSON never has color.
+   Color is never the only sign: `✓`, `!` and `✗` say the same.
+6. **Lines, not redraws.** CW adds lines at the end; on a TTY a sign of
+   life is a new line, at least every 10 s while an agent works. (A
+   wrapper's live view of its own agent may redraw in place on a TTY; then
+   no line is added. With `TERM=dumb` that view draws nothing.)
 7. **A broken pipe is not an error.** When the reader goes away early
    (`cw check list --json | head -1`), CW stops quietly. The exit code
    stays the command's own: 0 for a list, 1 for a bundle that failed its
@@ -808,34 +974,68 @@ Every command keeps to these. Scripts may rely on them.
    run goes on with `cw --resume`; `cw check --tee` stops the command it
    runs and keeps no receipt.
 8. **Speed and size.** `cw version` and `cw help` answer in under 100 ms.
-   The `cw help` front page has at most five entries before "More
-   commands".
+   The `cw help` front page has at most five commands; its other rows are
+   flags and agents.
 
 ## Agents and wrappers
 
 CW delegates. It starts the agent as a child process and reads back what
 the agent wrote. The model runs in the agent's process, never inside CW.
 CW has no model SDK, holds no API key, and calls no model API. Any key
-comes from the agent's own env.
+comes from the agent's own login, or from the part of your env that CW
+passes on: see [What an agent gets](#what-an-agent-gets).
 
 | Flag | Builtin | Runs |
 |---|---|---|
 | `-claude` | `builtin:claude` | `claude -p` (native) |
 | `-codex` | `builtin:codex` | `codex exec` (native) |
 | `-gemini` | `builtin:gemini` | Gemini via opencode (`CW_GEMINI_MODEL`) |
-| `-opencode` | `builtin:opencode` | opencode (its default model) |
+| none | `builtin:gemini-cli` | `gemini`, Google's own CLI |
+| `-opencode` | `builtin:opencode` | opencode (`CW_OPENCODE_MODEL`, or its default model) |
 | `-deepseek` | `builtin:deepseek` | DeepSeek via opencode (`CW_DEEPSEEK_MODEL`) |
 | `-muse` | `builtin:muse` | `muse exec` (`CW_MUSE_MODEL`) |
-| `-copilot` | `builtin:copilot` | `copilot -p` (beta) |
+| `-copilot` | `builtin:copilot` | `copilot -p` (`CW_COPILOT_MODEL`; beta) |
 | `-antigravity` | `builtin:antigravity` | `agy -p` (beta) |
 | `-grok` | `builtin:grok` | `grok -p` (`CW_GROK_MODEL`) |
 
 The agent is chosen in this order: a flag, then `CW_AGENT_COMMAND`, then
 `$CW_HOME/agent-config.json`, then the first of claude, codex, gemini,
 opencode, muse found on `PATH` (`CW_NO_AUTO_AGENT=1` turns that off).
-Copilot, antigravity and grok are used only when asked for. A release
-checks live only the vendors with a real-login receipt; a beta vendor has
-a wrapper and an offline test only.
+A `gemini` found there runs as `builtin:gemini-cli`; `-gemini` needs
+`opencode`. Copilot, antigravity and grok are used only when asked for. A
+beta vendor has a wrapper and an offline test only: no real login has been
+checked with it.
+
+To save your choice, write `$CW_HOME/agent-config.json`. `command` is what
+you would give `--agent-command`; `model` and `timeoutMs` may be there too:
+
+```json
+{"command": "builtin:claude", "timeoutMs": 1200000}
+```
+
+| Variable | For | Default |
+|---|---|---|
+| `CW_GEMINI_MODEL` | `-gemini` | `google/gemini-3.7-flash` |
+| `CW_DEEPSEEK_MODEL` | `-deepseek` | `deepseek/deepseek-v4-flash` |
+| `CW_MUSE_MODEL` | `-muse` | `muse-spark-1.3-contributor` |
+| `CW_OPENCODE_MODEL`, `CW_COPILOT_MODEL`, `CW_GROK_MODEL` | that vendor | the CLI's own |
+| `CW_CODEX_REASONING_EFFORT` | `-codex` | `low`, whatever your codex config says |
+| `CW_MUSE_REASONING_EFFORT` | `-muse` | `low` |
+| `CW_CODEX_SANDBOX` | `-codex` | `read-only`; `workspace-write` and `danger-full-access` let codex change files; any other word fails the worker |
+| `CW_LIVE_ROWS` | the live view on a TTY | `4` finished steps on the screen, 1 to 20 |
+
+What the agent may do to your files is not the same for each wrapper. Only
+the first two ask for read-only work; with any other, commit first.
+
+| Agent | How the wrapper starts it |
+|---|---|
+| `-codex` | `--sandbox read-only`, or what `CW_CODEX_SANDBOX` says |
+| `builtin:gemini-cli` | `--approval-mode plan` |
+| `-claude` | `--allowedTools Read,Grep,Glob`: the tools it may use with no question. A tool your own claude settings allow works too |
+| `-opencode`, `-gemini`, `-deepseek` | `--dangerously-skip-permissions`: every tool, no question |
+| `-copilot` | `--allow-all-tools`: every tool, no question |
+| `-muse` | `--approval-mode never`: no question; muse's own sandbox is the limit |
+| `-antigravity`, `-grok` | no such flag: the CLI's own settings decide |
 
 `--agent-model NAME` reaches the CLI of every agent above as that CLI's own
 model flag, and wins over the `CW_<VENDOR>_MODEL` variables. Spell the name
@@ -848,13 +1048,15 @@ of your own it fills `{{model}}`; around a shipped wrapper, write
 
 The wrappers live in `scripts/agents/` and are never imported by `src/`.
 `builtin:claude` is `scripts/agents/claude-p-agent.js`: it feeds
-`input.md` to headless claude, read-only, writes `result.md` itself, and
-passes on the model and usage. A bare `claude -p {{input}}` does not
-finish a worker: headless claude gets no prompt text and cannot write
+`input.md` to headless claude, writes `result.md` itself, and passes on the
+model and usage. A bare `claude -p {{input}}` does not finish a worker:
+headless claude gets the path of the task, not its text, and cannot write
 `result.md`.
 
 To add a vendor, add a wrapper script and one line in
-`scripts/agents/builtin-templates.json`. No change to `src/`. Any command
+`scripts/agents/builtin-templates.json`. That gives
+`--agent-command builtin:<name>` with no change to `src/`; a `-<name>` flag
+also needs the name in `VENDORS` in `src/cli/parseargv.ts`. Any command
 plugs in the same way:
 
 ```bash
@@ -864,14 +1066,19 @@ cw -q "..." --agent-command "node <path>/my-agent.js {{input}} {{result}}"
 ### The agent contract (cw-agent/1)
 
 - **Start.** CW runs the command with no shell, as separate argv words, in
-  the target repository. In each word it replaces `{{input}}` (the
-  worker's `input.md`), `{{result}}` (the `result.md` path to write),
-  `{{manifest}}`, `{{workerDir}}`, `{{model}}`, `{{prompt}}`, `{{phase}}`,
-  `{{taskId}}`, `{{workerId}}` and `{{priorResults}}`.
+  the target repository. It splits the command at white space, and a quote
+  is only a letter: put an argument with a space in a script. In each word
+  it replaces `{{input}}` (the worker's `input.md`), `{{result}}` (the
+  `result.md` path to write), `{{manifest}}` (the path of `manifest.json`),
+  `{{workerDir}}`, `{{model}}`, `{{prompt}}` (the task's text alone;
+  `input.md` holds more), `{{phase}}`, `{{taskId}}`, `{{workerId}}` and
+  `{{priorResults}}`. Any other `{{name}}` stays as written.
   `{{priorResults}}` is the path of `<workerDir>/prior-results.json`:
-  `{"schemaVersion": 1, "taskId", "phase", "priorResults": [...]}`, the
-  accepted result of each task in an earlier phase. It is written only
-  when the command names it. Stdin is closed.
+  `{"schemaVersion": 1, "taskId", "phase", "priorResults": [...]}`. For
+  Verify and Verdict the list has the `taskId`, `phase` and `resultPath` of
+  each accepted result from an earlier phase; for Map and Assess it is
+  empty. The file is written only when the command names it. Stdin is
+  closed.
 - **Work.** Write the answer to `{{result}}` and exit 0. CW reads the last
   fenced `cw:result` JSON block (`{"summary": ..., "findings": [...],
   "evidence": [...]}`), or else plain Markdown whose first line is the
@@ -882,8 +1089,9 @@ cw -q "..." --agent-command "node <path>/my-agent.js {{input}} {{result}}"
   text; a bare name such as `README.md` counts only when there is no
   `path:line`, folder path or URL.
 - **Report.** The agent may print one JSON line on stdout, in UTF-8, with
-  `"model"` (and `"usage"`). Without it the run records `unreported`. CW
-  never fills the model in from `--agent-model` and never checks the claim.
+  `"model"` (and `"usage"`); the last one counts. Without it the run records
+  `unreported`. CW never fills the model in from `--agent-model` and never
+  checks the claim.
 - **End.** Exit 0 with a `result.md` is done. Any other exit, no exit
   code, or no `result.md` is a failed try. Past the time limit the agent
   is killed and the worker parks at once. The agent is done when its own
