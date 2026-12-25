@@ -178,7 +178,7 @@ function checkSource(files, allow, ceiling) {
   const findings = [];
   for (const [rel, text] of files) {
     if (isBarrel(text) && !allow[rel]) findings.push(fault(`src/${rel} only re-exports`, "a barrel loads modules no caller needs; the perf ratchet counts only a few commands", "import from the real module and delete the barrel"));
-    if (/\bshell\s*:\s*true\b/.test(text)) findings.push(fault(`src/${rel} spawns with shell: true`, "a stray character reaches /bin/sh", "spawn argv-style with shell: false"));
+    if (/\bshell\s*:\s*true\b|\bexecSync\b|\bexec\b[^}]*\}\s*from\s*"(?:node:)?child_process"/.test(text)) findings.push(fault(`src/${rel} goes through a shell`, "a stray character reaches /bin/sh", "spawn argv-style with shell: false"));
   }
   const byRel = new Map(files);
   for (const rel of Object.keys(allow)) {
@@ -248,8 +248,11 @@ fs.mkdirSync(path.join(tmp, "a"));
 fs.writeFileSync(path.join(tmp, "a/index.ts"), '// front door\nexport * from "./x.js";\nexport { y } from "./y.js";\n');
 fs.writeFileSync(path.join(tmp, "a/kept.ts"), 'export * from "./x.js";\nexport const z = 1;\n');
 fs.writeFileSync(path.join(tmp, "run.ts"), 'spawnSync("ls", [], { shell: true });\n');
+fs.writeFileSync(path.join(tmp, "run2.ts"), 'import { execSync } from "node:child_process";\nexecSync("ls");\n');
+fs.writeFileSync(path.join(tmp, "run3.ts"), 'import { spawn, exec as run } from "node:child_process";\nrun("ls");\n');
+fs.writeFileSync(path.join(tmp, "argv.ts"), 'import { execFileSync, spawn } from "node:child_process";\nexecFileSync("ls", []); /x/.exec("x");\n');
 assert.deepEqual(heads(checkSource(readTree(tmp, ".ts"), { "a/kept.ts": "", "b.ts": "" }, 1)), [
-  "src/a/index.ts only re-exports", "src/run.ts spawns with shell: true",
+  "src/a/index.ts only re-exports", "src/run.ts goes through a shell", "src/run2.ts goes through a shell", "src/run3.ts goes through a shell",
   "BARREL_ALLOW names src/a/kept.ts, no longer a barrel", "BARREL_ALLOW names src/b.ts, no longer a barrel", "BARREL_ALLOW has 2 rows, ceiling 1",
 ]);
 assert.ok(checkSource(readTree(tmp, ".ts"), {}, 0).every((f) => f.includes(" — why: ") && f.includes(" — fix: ")), "every finding says why and how to fix");

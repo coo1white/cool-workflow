@@ -5,7 +5,9 @@
 // written both as index.html and as report.html. Nothing here is a new
 // view: the site is one saved copy of the report a run already wrote,
 // rebuilt on every push to main. No run, or a run with no report.md, is a
-// refusal (exit 1), not an empty site.
+// refusal (exit 1), not an empty site. The files are always the same three,
+// so <outDir> is written into and never emptied: a mistyped one loses nothing
+// but files of these names.
 import fs from "node:fs";
 import path from "node:path";
 import { resolveReportRunId } from "../dist/shell/commands/report-view-cli.js";
@@ -22,10 +24,9 @@ if (!md || !fs.existsSync(md)) {
   process.exit(1);
 }
 
-fs.rmSync(out, { recursive: true, force: true });
+const html = reportToHtml(fs.readFileSync(md, "utf8"), "Report");
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
-const html = reportToHtml(fs.readFileSync(md, "utf8"), "Report");
 fs.writeFileSync(path.join(out, "index.html"), html);
 fs.writeFileSync(path.join(out, "report.html"), html);
 process.stdout.write(`site-snapshot: report ${runId} -> ${out}\n`);

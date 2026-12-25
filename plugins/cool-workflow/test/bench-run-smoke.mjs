@@ -65,4 +65,28 @@ for (const key of ["medianPlanMs", "medianDriveMs", "medianTotalMs"]) {
 }
 fs.rmSync(reportDir, { recursive: true, force: true });
 
+// 6. A run that did not finish is a failed benchmark, not a fast one: exit 1,
+//    no CSV line and no report. (A copy of the runner beside a cli that dies.)
+{
+  const root = fs.mkdtempSync(path.join(osModule.tmpdir(), "cw-bench-broken-"));
+  fs.mkdirSync(path.join(root, "scripts", "bench"), { recursive: true });
+  fs.mkdirSync(path.join(root, "dist"));
+  const copy = path.join(root, "scripts", "bench", "run.mjs");
+  fs.copyFileSync(script, copy);
+  fs.writeFileSync(path.join(root, "dist", "cli.js"), 'process.stderr.write("cannot start\\n"); process.exit(1);\n');
+  const out = path.join(root, "report.json");
+  res = cp.spawnSync(process.execPath, [copy, "--agent", "codex", "--runs", "1", "--delay-ms", "0", "--json-report", out], { encoding: "utf8" });
+  assert.equal(res.status, 1, `a cw that dies must fail the benchmark; stdout: ${res.stdout}`);
+  assert.equal(res.stdout, "", "no CSV on the failure path");
+  assert.match(res.stderr, /bench: run 1 did not complete .*cannot start/);
+  assert.equal(fs.existsSync(out), false, "no report either");
+  fs.rmSync(root, { recursive: true, force: true });
+
+  for (const runs of ["0", "abc"]) {
+    res = cp.spawnSync(process.execPath, [script, "--agent", "codex", "--runs", runs, "--delay-ms", "0"], { encoding: "utf8" });
+    assert.equal(res.status, 1, `--runs ${runs} must be refused; stdout: ${res.stdout}`);
+    assert.equal(res.stdout, "");
+  }
+}
+
 process.stdout.write("bench-run-smoke: ok\n");

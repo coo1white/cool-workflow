@@ -12,6 +12,8 @@
 // discipline the vendor manifests already use (gen:manifests --check).
 //
 // Approach: snapshot dist/, rebuild, diff the snapshot against the rebuild.
+// tsc never deletes: a file whose source is gone (or that never had one) is
+// the same before and after, so each file is also matched to its src/ file.
 // tsc is incremental (.cache/tsconfig.tsbuildinfo), so a warm cache with an
 // unchanged src/ builds nothing — we clear that one file first so the
 // rebuild is always real. Portable: node + npm only.
@@ -22,11 +24,13 @@ import path from "node:path";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const distDir = path.join(packageDir, "dist");
+const srcDir = path.join(packageDir, "src");
 
 function snapshot(dir) {
   const files = new Map();
   if (!fs.existsSync(dir)) return files;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".DS_Store" || entry.name === "Thumbs.db") continue; // the system's own; .gitignore names them
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       for (const [rel, content] of snapshot(full)) files.set(path.join(entry.name, rel), content);
@@ -68,6 +72,9 @@ for (const [file, content] of after) {
 }
 for (const file of before.keys()) {
   if (!after.has(file)) drifted.push(`removed:  ${file}`);
+  else if (!file.endsWith(".js") || !fs.existsSync(path.join(srcDir, file.replace(/js$/, "ts")))) {
+    drifted.push(`extra:    ${file} (no src/ file builds it; delete it)`);
+  }
 }
 
 if (drifted.length > 0) {

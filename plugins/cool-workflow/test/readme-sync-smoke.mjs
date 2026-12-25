@@ -83,6 +83,30 @@ try {
     assert.equal(fs.readFileSync(a, "utf8"), fs.readFileSync(b, "utf8"), "two syncs produce identical output");
   }
 
+  // ---- 5. any way to write the remote: --check stays green, and no token or
+  //         other host gets into the page ----
+  {
+    const remotes = [
+      ["https://github.com/o/r.git", "https://github.com/o/r"],
+      ["git@github.com:o/r.git", "https://github.com/o/r"],
+      ["ssh://git@github.com/o/r.git", "https://github.com/o/r"],
+      ["https://github.com/o/r/", "https://github.com/o/r"],
+      ["https://user:not-a-token@github.com/o/r.git", "https://github.com/o/r"],
+      ["http://127.0.0.1:3000/o/r.git", "https://github.com/coo1white/cool-workflow"],
+      ["ssh://git@mirror.example/o/r.git", "https://github.com/coo1white/cool-workflow"],
+      ["/some/folder/r", "https://github.com/coo1white/cool-workflow"],
+    ];
+    const wrong = [];
+    for (const [remote, want] of remotes) {
+      const env = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "remote.origin.url", GIT_CONFIG_VALUE_0: remote };
+      const check = run(["--check"], env);
+      const written = run([], { ...env, CW_README_PATH: tmpFile("remote") });
+      const repoUrl = JSON.parse(written.stdout).repoUrl;
+      if (check.status !== 0 || repoUrl !== want) wrong.push(`${remote}: --check exit ${check.status}, links to ${repoUrl}`);
+    }
+    assert.deepEqual(wrong, [], "the remote's spelling must not change the page");
+  }
+
   process.stdout.write("readme-sync-smoke: ok (npm README mirrors GitHub; absolute URLs; drift fails closed; idempotent)\n");
 } finally {
   for (const dir of cleanups) fs.rmSync(dir, { recursive: true, force: true });
