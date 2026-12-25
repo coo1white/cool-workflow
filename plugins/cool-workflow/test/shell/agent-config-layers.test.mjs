@@ -58,6 +58,9 @@ try {
   assert.deepEqual(flagWithArgs.args, ["--a", "{{input}}"]);
   // One --agent-args is a plain string; it used to be dropped, where two were passed on.
   assert.deepEqual(resolveAgentConfig({ "agent-command": "x", "agent-args": "--a" }, baseEnv).args, ["--a"]);
+  // "args" in the config file is a list. Text there is not one word of the command: it is passed over, as in 0.5.0.
+  fs.writeFileSync(path.join(cwHome, "agent-config.json"), JSON.stringify({ command: "x", args: "--a --b" }));
+  assert.equal(resolveAgentConfig({}, baseEnv).args, undefined);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

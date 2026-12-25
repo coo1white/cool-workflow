@@ -96,6 +96,12 @@ function treeState() {
   const dry = run(["1.0.0"], { ...env, npm_config_dry_run: "true" });
   assert.equal(dry.code, 0, dry.err);
   assert.match(dry.out, /\[dry-run\] would resume at stage 3/);
+  // A mistyped one it keeps as well (`npm run release X.Y.Z --dryrun`): stop, as with `--`.
+  for (const typo of ["dryrun", "dry_rn", "drun", "drry_run"]) {
+    const r = run(["1.0.0"], { ...env, [`npm_config_${typo}`]: "true" });
+    assert.equal(r.code, 1);
+    assert.ok(r.err.startsWith(`release-oneclick: unknown argument --${typo}; nothing was done`), r.err + r.out);
+  }
 }
 
 // ---- Case: preflight failure stops stage 0 with NO side effects -------------

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { readCodeState } from "../../dist/shell/receipt-io.js";
+import { judgeStoredReceipt, readCodeState, runCheck, saveReceipt } from "../../dist/shell/receipt-io.js";
 import { tmpDir } from "../helpers/workspace.mjs";
 
 const work = tmpDir("cw-receipt-git-");
@@ -14,6 +14,7 @@ const work = tmpDir("cw-receipt-git-");
 process.env.HOME = work;
 process.env.XDG_CONFIG_HOME = path.join(work, "xdg");
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+const plainState = (folder) => JSON.parse(JSON.stringify(readCodeState(folder))); // as data, without sameFolder()
 
 /** A new repo with one commit that holds `files`. */
 function newRepo(name, files) {
@@ -54,25 +55,25 @@ function newRepo(name, files) {
   const changed = readCodeState(app);
   assert.notEqual(changed.treeDigest, clean.treeDigest, "a change in ../lib counts");
   fs.writeFileSync(path.join(repo, "lib", "new.txt"), "new\n");
-  const added = readCodeState(app);
+  const added = plainState(app);
   assert.match(added.treeDigest, /^sha256:/, "an untracked file outside the subfolder can be read");
   assert.notEqual(added.treeDigest, changed.treeDigest, "a new file in ../lib counts");
-  assert.deepEqual(readCodeState(repo), added, "the same code state from the root");
+  assert.deepEqual(plainState(repo), added, "the same code state from the root");
   for (const dir of [repo, app]) {
     fs.mkdirSync(path.join(dir, ".cw", "receipts"), { recursive: true });
     fs.writeFileSync(path.join(dir, ".cw", "receipts", "x.json"), "{}\n");
   }
-  assert.deepEqual(readCodeState(repo), added, "a receipt kept in app/.cw is not code");
-  assert.deepEqual(readCodeState(app), added);
+  assert.deepEqual(plainState(repo), added, "a receipt kept in app/.cw is not code");
+  assert.deepEqual(plainState(app), added);
   // Named by a link to the subfolder: ../lib is still the repo's, not what lies beside the link.
   const link = path.join(work, "links", "app");
   fs.mkdirSync(path.join(work, "links", "lib"), { recursive: true });
   fs.writeFileSync(path.join(work, "links", "lib", "new.txt"), "not of the repo\n");
   fs.symlinkSync(app, link);
-  assert.deepEqual(readCodeState(link), added, "a link to the subfolder gives the same code state");
+  assert.deepEqual(plainState(link), added, "a link to the subfolder gives the same code state");
   // Some editors start hooks with this set; the whole-repo path must still work.
   process.env.GIT_LITERAL_PATHSPECS = "1";
-  assert.deepEqual(readCodeState(app), added, "GIT_LITERAL_PATHSPECS does not hide the changes");
+  assert.deepEqual(plainState(app), added, "GIT_LITERAL_PATHSPECS does not hide the changes");
   delete process.env.GIT_LITERAL_PATHSPECS;
 }
 
@@ -119,6 +120,43 @@ function newRepo(name, files) {
   fs.cpSync(path.join(other, "lib"), path.join(other, "lib-old"), { recursive: true });
   unknown(path.join(other, "lib-old"), "inside a copied submodule");
   assert.match(readCodeState(path.join(other, "lib")).treeDigest, /^sha256:/);
+}
+
+// A receipt is for the folder its command ran in. A copy in another package of
+// the same repo is refused; a repo that was moved, cloned or reached by a link is not.
+{
+  const repo = newRepo("packages", { "packages/web/a.txt": "a\n", "packages/api/a.txt": "a\n" });
+  const [web, api] = ["web", "api"].map((name) => path.join(repo, "packages", name));
+  const verdict = (folder, receipt) => {
+    saveReceipt(folder, receipt);
+    const { ok, code } = judgeStoredReceipt(folder, receipt.id);
+    return ok ? "ok" : code;
+  };
+  const made = (folder) => runCheck([process.execPath, "-e", "0"], { repo: folder, echo: false });
+  const [root, inWeb] = [await made(repo), await made(web)];
+  assert.equal(verdict(repo, root), "ok");
+  assert.equal(verdict(web, inWeb), "ok");
+  for (const [folder, receipt, label] of [[api, inWeb, "web's in api"], [repo, inWeb, "web's at the root"], [web, root, "the root's in web"]]) {
+    assert.equal(verdict(folder, receipt), "receipt-other-folder", label);
+  }
+  const link = path.join(work, "packages-link");
+  fs.symlinkSync(repo, link);
+  assert.equal(verdict(path.join(link, "packages", "web"), inWeb), "ok", "judged through a link");
+  assert.equal(verdict(web, await made(path.join(link, "packages", "web"))), "ok", "made through a link");
+  assert.equal(verdict(api, await made(path.join(link, "packages", "web"))), "receipt-other-folder", "made through a link, for another package");
+
+  const clone = path.join(work, "packages-clone");
+  git(work, "clone", "-q", repo, clone);
+  assert.equal(verdict(clone, root), "ok", "a clone, the first repo still there");
+  assert.equal(verdict(path.join(clone, "packages", "web"), inWeb), "ok");
+  assert.equal(verdict(path.join(clone, "packages", "api"), inWeb), "receipt-other-folder");
+  assert.equal(verdict(clone, inWeb), "receipt-other-folder", "a package's at the root of a clone");
+  fs.rmSync(link);
+  const moved = path.join(work, "packages-moved");
+  fs.renameSync(repo, moved);
+  assert.equal(verdict(moved, root), "ok", "the repo was moved");
+  assert.equal(verdict(path.join(moved, "packages", "web"), inWeb), "ok");
+  assert.equal(verdict(path.join(moved, "packages", "api"), inWeb), "receipt-other-folder");
 }
 
 console.log("receipt-io-real-git: ok");

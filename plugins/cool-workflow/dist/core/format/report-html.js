@@ -36,12 +36,12 @@ function renderTable(rows) {
 /** The code fence (its indent, then its marks) open after `line`, given the one open before it; "" is none.
  *  As in Markdown, marks four or more columns further in than the open ones are code, not its end. */
 export function fenceAfter(line, open) {
-    const mark = line.replace(/\t/g, "    ").match(/^((?:\s|[-*+]\s|\d+[.)]\s)*)(`{3,}(?!`)(?![^]*`)|~{3,})([^]*)$/);
+    const mark = line.replace(/\t/g, "    ").match(/^((?: |[-*+] |\d+[.)] ){0,999})(`{3,}(?!`)(?![^]*`)|~{3,})([^]*)$/);
     if (!mark)
         return open;
     if (!open)
         return mark[1].replace(/\S/g, " ") + mark[2];
-    return mark[2].startsWith(open.trim()) && !(mark[1] + mark[3]).trim() && mark[1].length < open.search(/\S/) + 4 ? "" : open;
+    return mark[2].startsWith(open.trim()) && !/[^ \r]/.test(mark[1] + mark[3]) && mark[1].length < open.search(/\S/) + 4 ? "" : open;
 }
 /** report.md to a full page. All text is escaped; nothing is raw HTML. */
 export function reportToHtml(markdown, title = "Report") {

@@ -97,6 +97,10 @@ function body(over = {}) {
   assert.equal(edited.code, "receipt-stale", "uncommitted edits make it stale too");
   assert.match(edited.reason, /files changed since/);
 
+  const elsewhere = judgeReceipt(ok.id, ok, { gitHead: HEAD, treeDigest: TREE, sameFolder: () => false });
+  assert.equal(elsewhere.code, "receipt-other-folder", "the same code, but another folder's check");
+  assert.ok(judgeReceipt(ok.id, ok, { gitHead: HEAD, treeDigest: TREE, sameFolder: (cwd) => cwd === ok.cwd }).ok);
+
   // Fail closed when the uncommitted changes could not be read, then or now:
   // two unreadable trees must never count as the same code.
   const blind = sealReceipt(body({ treeDigest: null }));

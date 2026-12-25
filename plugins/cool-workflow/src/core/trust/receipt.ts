@@ -40,9 +40,11 @@ export interface CheckReceipt extends ReceiptBody {
 export interface CodeState {
   gitHead: string | null;
   treeDigest: string | null;
+  /** Whether a receipt's `cwd` is the folder it is judged for; absent: not asked. */
+  sameFolder?(cwd: string): boolean;
 }
 
-export type ReceiptCode = "receipt-not-found" | "receipt-tampered" | "receipt-unsigned" | "receipt-failed" | "receipt-no-git" | "receipt-stale";
+export type ReceiptCode = "receipt-not-found" | "receipt-tampered" | "receipt-unsigned" | "receipt-failed" | "receipt-no-git" | "receipt-other-folder" | "receipt-stale";
 
 export interface ReceiptJudgement {
   id: string;
@@ -120,7 +122,7 @@ export function receiptOutcome(receipt: CheckReceipt): string {
 }
 
 /** The fail-closed decision for one cited receipt. Order: found, intact,
- *  signed (only when a public key is set), passed, tied to git, current. */
+ *  signed (only when a public key is set), passed, tied to git, made in this folder, current. */
 export function judgeReceipt(id: string, raw: unknown, code: CodeState, publicKeyPem?: string): ReceiptJudgement {
   const refuse = (c: ReceiptCode, reason: string, next: string): ReceiptJudgement => ({ id, ok: false, code: c, reason, next });
   if (raw === undefined) return refuse("receipt-not-found", `receipt ${id} was not found in .cw/receipts`, "cw check list");
@@ -133,6 +135,7 @@ export function judgeReceipt(id: string, raw: unknown, code: CodeState, publicKe
   if (!raw.gitHead) {
     return refuse("receipt-no-git", `receipt ${id} was made outside a git repo with a commit, so it cannot be tied to the code`, `git add -A && git commit -m "save work" && ${again}`);
   }
+  if (code.sameFolder?.(raw.cwd) === false) return refuse("receipt-other-folder", `receipt ${id} was made in another folder (${raw.cwd}), so it does not show this one passes`, again);
   if (!raw.treeDigest || !code.treeDigest) {
     const [fix, next] = code.treeDigest ? ["", again] : [" (most often a new git repo with no commit in it, or a new file CW may not read: commit, ignore or move it, then run the check again)", "git status --short --untracked-files=all"];
     return refuse("receipt-stale", `CW could not read the uncommitted changes ${raw.treeDigest ? "now" : "when it was made"}, so receipt ${id} cannot be tied to the code${fix}`, next);

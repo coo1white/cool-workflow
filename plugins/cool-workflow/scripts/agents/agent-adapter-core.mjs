@@ -541,8 +541,8 @@ function emitReport(model, usage, resultText) {
 const SECRET_RE = new RegExp([
   /\b(?:sk-[\w-]{20,}|[sr]k_(?:live|test)_\w{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[a-z]-[\w-]{20,}|xai-\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|(?:npm|hf)_[a-z0-9]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}\b|eyJ[\w-]{10,}(?:\.[\w-]+)*)/,
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:-{0,4}[^-]){0,8000}?-----END|(?:(?:[\s>|"',]|\\[nr])*(?:(?:Proc-Type|DEK-Info):[^\n\\]*|[\w+/=]{16,}))*)/,
-  /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+)?[^\s"'\\]+/,
-  /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|\S+)/,
+  /\bBearer\s+\S+|--(?:api-?key|token|secret|password)\s+(?:["']?bearer\s+)?\S+|:\/\/[^\s/@:]*:[^\s/@]+(?=@)|authorization\\*["']?[ \t]*[=:][ \t]*\\*["']?(?:[a-z][\w-]{0,15}[ \t]+(?:\w+=)?\\*["']?)?[^\s"'\\]+/,
+  /(?:(?:secret|passw(?:or)?d|passphrase)[ \t]*(?:\\*["'][ \t]*)?[=:][ \t]*(?!(?:null|true|false)\b)|(?:(?:(?:api|secret|private|access|signing)[_ -]?(?:access[_-]?)?key|[_-]token)[ \t]*|token(?:[ \t]+(?==[ \t]*["']))?)(?:\\*["']\s*)?(?::\s*(?!(?:[a-z]{1,12}|[a-z]+(?:_[a-z]+)+|[^\x00-\x7f]\S*|[\w-]+[:=]|[.,;:!?)}\]])[.,;:!?)}\]]*(?:[\s"']|$))|=\s*)(?!\d{1,5}(?::\d+)*[.,;:!?)}\]]*(?:[\s"']|$)))(?:\\*"[^"\n]*"|\\*'[^'\n]*'|(?:bearer\s+)?\S+)/,
 ].map((re) => re.source).join("|"), "gi");
 function redactSecrets(text) {
   return String(text).replace(SECRET_RE, (m) => `${m.slice(0, 4)}***[REDACTED]`);

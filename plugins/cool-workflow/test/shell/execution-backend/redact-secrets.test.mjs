@@ -31,6 +31,7 @@ const HIDDEN = [
   [`OPENAI_API_KEY=${V}`, V], [`AWS_SECRET_ACCESS_KEY=${V}`, V], [`x-api-key: ${V}`, V], [`api_key = "${V}"`, V], [`auth_token = ${V}`, V], [`token=${V}`, V], [`token: Bearer ${V}`, V],
   ["password=pa55word", "pa55word"], ["PASSWD: pa55word", "pa55word"], ['"password": "two words"', "words"],
   [`{\\"api_key\\":\\"${V}\\"}`, V], [`ran: tool --token ${V}`, V], ["https://bob:pa55word@db.example.test/x", "pa55word"],
+  [`Authorization: Token token="${V}"`, V], [`X-Client-Secret: Bearer ${V}`, V], [`AUTH_SECRET=Bearer ${V}`, V], [`--token Bearer ${V}`, V], [`Authorization: Bearer "${V}"`, V],
   // One more name between `token:` and the key, any header scheme, a config file's spaces, more than one level of escapes.
   [`token:\n  api_key: ${V}\n`, V], [`secret:\n  password: ${V}\n`, V], [`token: api_key: ${V}`, V], [`Authorization: ApiKey ${V}`, V], [`token = "${V}"`, V], [`{\\\\\\"password\\\\\\":\\\\\\"${V}\\\\\\"}`, V],
 ];
@@ -55,7 +56,7 @@ const PLAIN = [
   "input_tokens: 512, output_tokens: 7, max_tokens=4096", "password is wrong", "401 invalid x-api-key",
   "token: count", "cached token: 3, max token: 4096", '{"token": null}', "Unexpected token: } in x.json", "export function login(token: string): void",
   "Invalid token:\nError: quota used up", "invalid api key: please run /login", "src/auth/token:12:5 docs/api-key:12",
-  '{"max_token":4096,"token":null,"secret":true,"password":null,"error":"quota used up"}', "max_token=4096 done", "Password:\nlogin failed", "xai-grok-code-fast-1-preview",
+  '{"max_token":4096,"token":null,"secret":true,"password":null,"error":"quota used up"}', "max_token=4096 done", "Missing API key: OPENAI_API_KEY", "Password:\nlogin failed", "xai-grok-code-fast-1-preview",
   "http://localhost:8080/a@b https://example.test:443/x git@example.test:o/r.git ssh://git@example.test/r",
 ];
 for (const text of PLAIN) for (const redact of [inCw, inWrappers]) assert.equal(redact(text), text);

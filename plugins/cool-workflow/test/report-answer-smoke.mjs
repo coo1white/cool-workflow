@@ -156,21 +156,35 @@ try {
     console.log("report-answer: an evidence entry that is not text does not stop the report ok");
   }
 
-  // f. A result file whose last block no longer reads (edited by hand, or
-  // taken in by an older CW that read the first block): the report is still
-  // written, with the body and no ## Answer.
+  // f. A result file that CW accepted and that does not read now (taken in by
+  // an older CW that read the first block, or edited by hand): the report
+  // keeps the accepted answer, which state.json holds, and still has the body.
+  // With no answer there either, there is no ## Answer.
   {
     const dir = repo("f-bad-block");
     const r = json(cw(["-q", "q", "--json"], dir), "cw -q --json (fresh run for case f)");
     const verdictTask = JSON.parse(fs.readFileSync(r.statePath, "utf8")).tasks.find((t) => t.id === VERDICT_TASK_ID);
-    fs.appendFileSync(verdictTask.resultPath, "\n```cw:result\n{ \"summary\": ... }\n```\n", "utf8");
-    fs.writeFileSync(verdictTask.resultPath, fs.readFileSync(verdictTask.resultPath, "utf8").replace('{"summary":"stub answer"', '{"summary":stub answer'), "utf8");
+    const accepted = fs.readFileSync(verdictTask.resultPath, "utf8");
+    const reported = (body, label) => {
+      fs.writeFileSync(verdictTask.resultPath, body, "utf8");
+      const again = cw(["report", r.runId], dir);
+      assert.equal(again.status, 0, `${label}: cw report exits 0 (stderr: ${again.stderr})`);
+      const report = readReport(r.reportPath);
+      assert.ok(report.includes(body.trim()), `${label}: the body is still under ## Results`);
+      return report;
+    };
+    for (const [label, body] of [
+      ["an example block after the good one", `${accepted}\n\`\`\`cw:result\n{ "summary": ... }\n\`\`\`\n`],
+      ["a last block with no summary", `${accepted}\n\`\`\`cw:result\n{"findings":[]}\n\`\`\`\n`],
+      ["the only block cut short", accepted.slice(0, accepted.lastIndexOf("}"))],
+    ]) assert.ok(reported(body, label).includes(EXPECTED_ANSWER_BLOCK), `${label}: the accepted answer is kept`);
 
-    const reReported = cw(["report", r.runId], dir);
-    assert.equal(reReported.status, 0, `cw report exits 0 (stderr: ${reReported.stderr})`);
-    const report = readReport(r.reportPath);
-    assert.doesNotMatch(report, /## Answer/, "a block that does not read gives no answer");
-    assert.match(report, /\{"summary":stub answer/, "the body is still under ## Results");
+    const state = JSON.parse(fs.readFileSync(r.statePath, "utf8"));
+    for (const result of [undefined, null, { summary: " " }, { summary: { a: 1 }, evidence: "x" }]) {
+      state.tasks.find((t) => t.id === VERDICT_TASK_ID).result = result;
+      fs.writeFileSync(r.statePath, JSON.stringify(state), "utf8");
+      assert.doesNotMatch(reported('# R\n\n```cw:result\n{"summary": ...\n', `state.json with ${JSON.stringify(result)}`), /## Answer/, "no accepted answer: none is made up");
+    }
     console.log("report-answer: a result block that does not read does not stop the report ok");
   }
 

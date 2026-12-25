@@ -14,6 +14,8 @@ export interface ParsedArgv {
   flags: Map<string, string>;
   /** How many words stood before the first "--"; undefined with no "--". */
   wordsBefore?: number;
+  /** A word like "true" right after an on/off flag: not that flag's value. */
+  looseValue?: string;
 }
 
 /** The single-dash short-flag table. */
@@ -39,6 +41,7 @@ export const KNOWN_FLAGS: ReadonlySet<string> = new Set(["question", "repo", "di
 
 /** Of a repeated flag the last one wins. Only --agent-args and the app's --invariant ("repeated: true") make a list. */
 function setOption(options: Record<string, unknown>, key: string, value: unknown): void {
+  if (value === "" && options[key] && ON_OFF_FLAGS.has(key)) return; // `--tee --tee=`: an empty value never turns a given one off
   const list = ["agent-args", "agentArgs", "invariant"].includes(key) && options[key] !== undefined;
   options[key] = list ? [options[key], value].flat() : value;
 }
@@ -51,6 +54,7 @@ export function parseArgv(argv: string[]): ParsedArgv {
   const flags = new Map<string, string>();
 
   let wordsBefore: number | undefined;
+  let looseValue: string | undefined;
   for (let i = 0; i < rest.length; i += 1) {
     const token = rest[i];
     if (wordsBefore === undefined && token === "--") {
@@ -76,11 +80,12 @@ export function parseArgv(argv: string[]): ParsedArgv {
       setOption(options, key, next);
       i += 1;
     } else {
+      if (ON_OFF_FLAGS.has(key) && /^(true|false|yes|no|on|off|1|0)$/i.test(next ?? "")) looseValue ??= next;
       setOption(options, key, true);
     }
   }
 
-  return { command, positionals, options, flags, wordsBefore };
+  return { command, positionals, options, flags, wordsBefore, looseValue };
 }
 
 /** Every top-level command name, for "did you mean". */

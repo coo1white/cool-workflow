@@ -45,6 +45,11 @@ for (const [args, word] of [[["npm", "test", "--", "--coverage"], "npm"], [["--t
   const r = cw(...args);
   assert.deepEqual([r.status, r.stdout, r.stderr], [1, "", `cw: "${word}" stands before "--". Put "--" before the command: cw check -- <command> [args...]\n`]);
 }
+// With no "--", a "true" meant for an on/off flag ran as the command: "true false" passes.
+for (const [args, word] of [[["--tee", "true", "false"], "true"], [["--json", "false", "git", "version"], "false"]]) {
+  const r = cw(...args);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [1, "", `cw: "${word}" after an on/off flag would be read as the command. Put "--" before the command: cw check -- <command> [args...]\n`]);
+}
 assert.equal(receipts(), 0, "a refused check runs nothing and keeps no receipt");
 
 assert.deepEqual(JSON.parse(cw("--", "git", "diff", "--", "README.md").stdout).argv, ["git", "diff", "--", "README.md"], "a second -- is the command's own");
@@ -56,6 +61,7 @@ for (const own of [["--repo", work], ["-r", work], ["-d", work], ["--dir", work]
   assert.equal(r.status, 0, `cw check ${own[0]}: ${r.stderr}`);
 }
 assert.equal(cw("--tee", "--", "git", "version").status, 0);
+assert.equal(cw("--tee=true", "git", "version").status, 0);
 assert.deepEqual(JSON.parse(cw("git", "version").stdout).argv, ["git", "version"], "a command with no flags still needs no --");
 
 // A --repo that is no folder is named as the fault. It used to say
