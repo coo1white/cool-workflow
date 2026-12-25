@@ -63,7 +63,10 @@ record.
 
 ## Reporting Issues
 
-Please open a GitHub security advisory or contact the repository owner for
+Cool Workflow is no longer maintained. Version 0.6.0 is the last release, and no
+security fixes come after it.
+
+Until the repository is archived, you can open a GitHub security advisory for
 vulnerabilities that could expose secrets, execute unintended commands, corrupt
 workflow state, or bypass evidence gates.
 
