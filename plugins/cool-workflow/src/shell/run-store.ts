@@ -5,7 +5,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RUN_STATE_SCHEMA_VERSION, RunPaths, WorkflowRun } from "../core/state/types.js";
-import { assertSafeRunId, lockHolder, tryLock, unlock, writeJson } from "./fs-atomic.js";
+import { assertSafeRunId, lockHolder, readInside, safeFileName, tryLock, unlock, writeJson } from "./fs-atomic.js";
 
 export function runsDir(cwd: string): string {
   return path.join(path.resolve(cwd), ".cw", "runs");
@@ -35,8 +35,16 @@ export function saveRun(run: WorkflowRun): void {
 
 export const OLD_RUN_REFUSAL = "was made by an older cw and cannot be read by this one; start a new run: cw -q \"<question>\"";
 
+const strings = (value: unknown, ...keys: string[]): boolean => Boolean(value) && keys.every((key) => typeof (value as Record<string, unknown>)[key] === "string");
+const every = (list: unknown, ok: (item: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every(ok);
+/** The fields every reader of a run counts on, each with its type. */
+const isRunState = (raw: Record<string, unknown>): boolean =>
+  strings(raw, "id", "cwd") && strings(raw.workflow, "id", "title") && Boolean(raw.inputs) && typeof raw.inputs === "object" &&
+  every(raw.tasks, (t) => strings(t, "id", "phase", "status", "prompt") && every(t.errors ?? [], (e) => strings(e, "code", "message"))) &&
+  every(raw.phases, (p) => strings(p, "id", "name") && every(p.taskIds, (id) => typeof id === "string")) && every(raw.commits, (c) => strings(c, "id", "reason"));
+
 /** Load .cw/runs/<id>/state.json under `cwd`. Paths come from where the run
- *  sits on disk, never from the file. An older state format is refused. */
+ *  sits on disk, never from the file. Any other state format is refused. */
 export function loadRun(runId: string, cwd: string): WorkflowRun {
   assertSafeRunId(runId);
   const runDir = path.join(runsDir(cwd), runId);
@@ -44,18 +52,20 @@ export function loadRun(runId: string, cwd: string): WorkflowRun {
   if (!fs.existsSync(file)) throw new Error(`Run not found: ${runId} (no ${path.join(".cw", "runs", runId, "state.json")} under ${path.resolve(cwd)})`);
   let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    raw = JSON.parse(readInside(file, runDir) ?? ""); // a pipe there would block the read for good
   } catch (error) {
     throw new Error(`Run ${runId} has a state.json that is not valid JSON (${(error as Error).message}); refusing to use it`);
   }
+  if (Number(raw?.schemaVersion) > RUN_STATE_SCHEMA_VERSION) throw new Error(`Run ${runId} was made by a newer cw and cannot be read by this one; update cw: npm install -g cool-workflow@latest`);
   if (!raw || typeof raw !== "object" || raw.schemaVersion !== RUN_STATE_SCHEMA_VERSION) throw new Error(`Run ${runId} ${OLD_RUN_REFUSAL}`);
-  if (raw.id !== runId || !Array.isArray(raw.tasks) || !Array.isArray(raw.phases)) throw new Error(`Run ${runId} has a state.json for a different or broken run; refusing to use it`);
+  if (raw.id !== runId || !isRunState(raw)) throw new Error(`Run ${runId} has a state.json for a different or broken run; refusing to use it`);
   const run = raw as unknown as WorkflowRun;
   // Keep the spelling the run was made under (macOS /var vs /private/var) when
   // it names this same folder; anything else is ignored.
-  const made = typeof raw.cwd === "string" ? path.join(runsDir(raw.cwd), runId) : "";
-  run.paths = runPaths(made && sameFolder(made, runDir) ? made : runDir);
-  if (!Array.isArray(run.commits)) run.commits = [];
+  const made = path.join(runsDir(run.cwd), runId);
+  run.paths = runPaths(sameFolder(made, runDir) ? made : runDir);
+  for (const task of run.tasks) if (task.resultPath) task.resultPath = path.join(run.paths.resultsDir, `${safeFileName(task.id)}.md`);
+  for (const commit of run.commits) commit.snapshotPath = path.join(run.paths.commitsDir, `${commit.id}.json`);
   return run;
 }
 

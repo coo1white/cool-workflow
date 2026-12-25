@@ -205,22 +205,35 @@ $CW_HOME/agent-config.json            a saved agent setup (optional)
   two writers cannot drop a record. A lock whose holder is gone is taken
   over by one winner only.
 - A run's `state.json` is data, not a list of places to write. Each load
-  makes the run's paths again from the folder it was found in. A run id
-  must be one safe path segment.
+  makes the run's paths again from the folder it was found in, the commit
+  snapshots too, so a run can still be reported and bundled after its project
+  folder was moved or renamed. A run id must be one safe path segment.
+- A task's accepted result is read only from `results/<task>.md` in the run's
+  own folder; a `resultPath` in `state.json` never points the read
+  elsewhere. A result that is a symlink out of the run folder, or is not a
+  plain file, counts as not there. When the run's `receipts/` is a symlink,
+  the report has no `## Check Receipts` part.
+- A symlink, hard link, pipe or folder found in place of `report.md`,
+  `report.html` or a worker's `input.md` is removed, never written through.
+- A `state.json` that is not a plain file inside the run's own folder is
+  refused; a `telemetry.json` like that reads as a broken ledger. A worker's
+  folder that is a link out of the run folder stops the drive.
 
 ### Old runs are refused
 
 The run-state schema is `2` (`RUN_STATE_SCHEMA_VERSION` in
-`src/core/state/types.ts`). A run with any other `schemaVersion`, or one
-whose `id` is not its folder's name, is refused with one line:
+`src/core/state/types.ts`). A run with any other `schemaVersion` is refused
+with one line, the first for an older one, the second for a newer one:
 
 ```text
 cw: Run <id> was made by an older cw and cannot be read by this one; start a new run: cw -q "<question>"
+cw: Run <id> was made by a newer cw and cannot be read by this one; update cw: npm install -g cool-workflow@latest
 ```
 
 CW does not migrate, repair or rewrite old state. The old folder stays on
-disk; delete it by hand if you want the space. Non-object JSON, a newer
-schema, and state that lacks required fields are refused the same way.
+disk; delete it by hand if you want the space. Broken JSON, an `id` that is
+not the folder's name, and state that lacks a required field or holds one of
+a wrong type (a `null` task, for one) are refused in one line too.
 
 ## Resume a run
 
@@ -414,7 +427,8 @@ only verified state becomes committed state
 A worker's `result.md` is data. CW refuses it, and tries the worker again,
 when:
 
-- `result.md` is a symlink, or resolves outside the worker's folder;
+- `result.md` is not a plain file (a symlink, a pipe, a folder), or resolves
+  outside the worker's folder;
 - its last `cw:result` block is not valid JSON (one cut short is not), or
   is null, a number or a text;
 - it names a `cw:result` block, but none starts on a line of its own;
@@ -427,6 +441,9 @@ when:
 - the verdict cites a file that is not on disk, or a line past its end.
 
 After 3 refusals the worker is parked and the run stops.
+
+`results/<task>.md` is the text these checks read. A process the agent left
+running cannot change it by writing `result.md` again afterwards.
 
 ### The commit gate
 
@@ -565,7 +582,10 @@ hold, and it is also their limit.
 The agent wrapper signs its usage report and the digest of the result it
 wrote, with its own ed25519 private key, over
 `{ usage, runId, taskId, promptDigest }`. The binding to this run, task
-and prompt means a signature cannot be reused on another hop.
+and prompt means a signature cannot be reused on another hop. The prompt
+digest is that of `input.md` as CW wrote it, worked out before the agent
+starts: if the agent changes `input.md`, a signature made over the changed
+text reads `unattested`.
 
 CW holds only the PUBLIC key (`CW_AGENT_ATTEST_PUBKEY`, or
 `--agent-attest-public-key`). It verifies the signature when it takes the
@@ -645,7 +665,7 @@ Secret-looking arguments (the value after `--api-key`, `--token`, ...;
 wherever CW records the command it ran.
 
 CW is not an OS sandbox. The only limit CW enforces itself is that
-`result.md` stays inside its worker folder and is not a symlink. Reads,
+`result.md` is a plain file inside its worker folder. Reads,
 network and processes are the agent host's job.
 
 ## Output rules

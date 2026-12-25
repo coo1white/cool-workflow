@@ -11,7 +11,7 @@ import { evidenceFilePath, isGroundedEvidence, isVerdictTaskId, receiptIdsIn, re
 import { resolveTrustPublicKey, verifyTelemetryAttestation } from "../core/trust/telemetry-attestation.js";
 import { sha256 } from "../core/hash.js";
 import { stableCompare } from "../core/util/collate.js";
-import { isContainedPath, safeFileName, writeJson } from "./fs-atomic.js";
+import { isContainedPath, readInside, replaceFile, safeFileName, writeJson } from "./fs-atomic.js";
 import { appendTelemetryAttestation } from "./telemetry-ledger-io.js";
 import { runLineCitedPastEnd, unresolvedRunFileEvidence } from "./commit.js";
 import { parseAgentReport } from "./execution-backend/agent.js";
@@ -21,6 +21,7 @@ export interface WorkerFiles {
   workerDir: string;
   inputPath: string;
   resultPath: string;
+  promptDigest: string; // of input.md as CW wrote it; the agent can change the file
   priorResults: Array<{ taskId: string; phase: string; resultPath: string }>;
 }
 
@@ -35,7 +36,7 @@ function priorResultFiles(run: WorkflowRun, task: RunTask): WorkerFiles["priorRe
   const earlier = new Set(run.phases.slice(0, index).flatMap((p) => p.taskIds));
   const out: WorkerFiles["priorResults"] = [];
   for (const t of run.tasks.filter((x) => earlier.has(x.id)).sort((a, b) => stableCompare(a.id, b.id))) {
-    if (t.status !== "completed" || !t.resultPath || !fs.existsSync(t.resultPath) || !isContainedPath(t.resultPath, run.paths.resultsDir)) return [];
+    if (t.status !== "completed" || !t.resultPath || readInside(t.resultPath, run.paths.runDir) === undefined) return [];
     out.push({ taskId: t.id, phase: t.phase, resultPath: path.resolve(t.resultPath) });
   }
   return out;
@@ -43,15 +44,11 @@ function priorResultFiles(run: WorkflowRun, task: RunTask): WorkerFiles["priorRe
 
 /** Placed after `## Boundary` and framed as quoted data, so a repo-derived
  *  upstream body cannot shadow an engine section. */
-function priorFindingsSection(prior: WorkerFiles["priorResults"]): string[] {
+function priorFindingsSection(prior: WorkerFiles["priorResults"], runDir: string): string[] {
   const blocks: string[] = [];
   for (const entry of prior) {
-    let text: string;
-    try {
-      text = fs.readFileSync(entry.resultPath, "utf8").trim();
-    } catch {
-      return [];
-    }
+    let text = readInside(entry.resultPath, runDir)?.trim();
+    if (text === undefined) return [];
     // `stream: true` leaves out a character the cut fell inside of.
     if (Buffer.byteLength(text, "utf8") > PRIOR_RESULT_MAX_BYTES) text = `${new TextDecoder().decode(Buffer.from(text).subarray(0, PRIOR_RESULT_MAX_BYTES), { stream: true })}\n\n[prior result truncated to ${PRIOR_RESULT_MAX_BYTES} bytes]`;
     blocks.push("", `----- BEGIN PRIOR RESULT: ${entry.taskId} (${entry.phase}) -----`, text, `----- END PRIOR RESULT: ${entry.taskId} -----`);
@@ -80,7 +77,7 @@ export function prepareWorker(run: WorkflowRun, task: RunTask): WorkerFiles {
   const resultPath = path.join(workerDir, "result.md");
   const priorResults = priorResultFiles(run, task);
   const lastError = task.errors?.length ? task.errors[task.errors.length - 1].message : undefined;
-  const lines = [
+  const input = [
     `# Worker ${workerId}`,
     "",
     `- Run: ${run.id}`,
@@ -100,15 +97,16 @@ export function prepareWorker(run: WorkflowRun, task: RunTask): WorkerFiles {
     "- End result.md with a ```cw:result JSON block: summary, findings, evidence (file:line locators).",
     "- Do not change anything under .cw/ directly.",
     ...(lastError && task.attempts ? ["", "## Previous Attempt", "", `CW refused the last attempt: ${lastError}`] : []),
-    ...priorFindingsSection(priorResults),
+    ...priorFindingsSection(priorResults, run.paths.runDir),
     "",
-  ];
+  ].join("\n");
   fs.mkdirSync(workerDir, { recursive: true });
-  fs.rmSync(resultPath, { force: true });
-  fs.writeFileSync(inputPath, lines.join("\n"), "utf8");
+  if (!isContainedPath(workerDir, run.paths.runDir)) throw new Error(`${workerDir} is a link out of the run folder; refusing to clear or write files there`);
+  fs.rmSync(resultPath, { recursive: true, force: true });
+  replaceFile(inputPath, input);
   writeJson(path.join(workerDir, "manifest.json"), { schemaVersion: 1, runId: run.id, taskId: task.id, phase: task.phase, workerId, workerDir, inputPath, resultPath, prompt: task.prompt, priorResults });
   task.workerId = workerId;
-  return { workerId, workerDir, inputPath, resultPath, priorResults };
+  return { workerId, workerDir, inputPath, resultPath, promptDigest: sha256(input), priorResults };
 }
 
 /** `.cw/runs|context|cache` paths: CW's own run workspace, not the repo. */
@@ -128,12 +126,12 @@ export interface AcceptInput {
   now?: string;
 }
 
-/** Run every gate on the worker's result.md; on success copy it to
+/** Run every gate on the worker's result.md; on success write it to
  *  results/<task>.md, record telemetry, and mark the task completed. */
 export function acceptResult(run: WorkflowRun, task: RunTask, files: WorkerFiles, input: AcceptInput): void {
   if (!fs.existsSync(files.resultPath)) throw new Error("agent produced no result.md");
-  if (fs.lstatSync(files.resultPath).isSymbolicLink() || !isContainedPath(files.resultPath, files.workerDir)) {
-    throw new Error(`Worker ${files.workerId} result.md resolves outside its worker folder; refusing to read it`);
+  if (!fs.lstatSync(files.resultPath).isFile() || !isContainedPath(files.resultPath, files.workerDir)) {
+    throw new Error(`Worker ${files.workerId} result.md is not a plain file inside its worker folder; refusing to read it`);
   }
   const raw = fs.readFileSync(files.resultPath, "utf8");
   const result = normalizeResultEnvelope(raw);
@@ -165,13 +163,12 @@ export function acceptResult(run: WorkflowRun, task: RunTask, files: WorkerFiles
   // Telemetry: CW holds only the operator's public key, so this checks who
   // signed the agent's usage report, never what it cost.
   const report = parseAgentReport(input.stdout);
-  const promptDigest = sha256(fs.readFileSync(files.inputPath, "utf8"));
   const resultDigest = sha256(raw);
-  const telemetry = verifyTelemetryAttestation(report.usage, report.usageSignature, resolveTrustPublicKey(input.attestPublicKey), { runId: run.id, taskId: task.id, promptDigest, resultDigest });
+  const telemetry = verifyTelemetryAttestation(report.usage, report.usageSignature, resolveTrustPublicKey(input.attestPublicKey), { runId: run.id, taskId: task.id, promptDigest: files.promptDigest, resultDigest });
   appendTelemetryAttestation(run, {
     workerId: files.workerId,
     taskId: task.id,
-    promptDigest,
+    promptDigest: files.promptDigest,
     reportedUsage: report.usage,
     usageSignature: report.usageSignature,
     ...(telemetry.coversResult ? { resultDigest } : {}),
@@ -182,7 +179,7 @@ export function acceptResult(run: WorkflowRun, task: RunTask, files: WorkerFiles
 
   const destination = path.join(run.paths.resultsDir, `${safeFileName(task.id)}.md`);
   fs.mkdirSync(run.paths.resultsDir, { recursive: true });
-  fs.copyFileSync(files.resultPath, destination);
+  replaceFile(destination, raw); // the text the gates read, not a second read of result.md
   task.status = "completed";
   task.completedAt = input.now || new Date().toISOString();
   task.resultPath = destination;

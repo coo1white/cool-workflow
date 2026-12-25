@@ -29,6 +29,14 @@ export function repoFolder(args: Record<string, unknown>): string {
   return repo;
 }
 
+/** Write `file`; a link, pipe or folder there is removed, never followed. A plain
+ *  file is written in place, so two writers at once (`cw report` twice) both succeed. */
+export function replaceFile(file: string, text: string): void {
+  const old = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (old && !(old.isFile() && old.nlink === 1 && old.mode & 0o200)) fs.rmSync(file, { recursive: true, force: true });
+  fs.writeFileSync(file, text, "utf8");
+}
+
 /** One file-name segment from a task id; `:` stays (worker-map:x). */
 export function safeFileName(value: string): string {
   return String(value).replace(/[^a-zA-Z0-9_.:-]+/g, "_");
@@ -58,6 +66,11 @@ export function isContainedPath(candidate: string, allowed: string): boolean {
   const c = realResolve(candidate);
   const a = realResolve(allowed);
   return c === a || c.startsWith(a.endsWith(path.sep) ? a : a + path.sep); // "/" ends with one itself
+}
+
+/** The text of a plain file inside `dir` (after symlinks), else undefined. */
+export function readInside(file: string, dir: string): string | undefined {
+  return isContainedPath(file, dir) && fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(file, "utf8") : undefined;
 }
 
 function pidAlive(pid: number): boolean {
