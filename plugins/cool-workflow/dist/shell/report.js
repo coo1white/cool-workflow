@@ -20,7 +20,7 @@ export function runVerdict(run) {
     if (tasks.some((t) => t.status === "failed"))
         return "FAILED";
     if (tasks.length > 0 && tasks.every((t) => t.status === "completed"))
-        return "PASS";
+        return "DONE";
     return tasks.some((t) => t.status === "completed") ? "RUNNING" : "QUEUED";
 }
 function renderCommits(run) {
@@ -139,7 +139,7 @@ export function renderReport(run) {
         `- Question: ${oneLine(String(run.inputs.question || ""))}`,
         ...(invariants ? [`- Invariants: ${oneLine(invariants)}`] : []),
         `- Loop Stage: ${run.loopStage}`,
-        `- Verdict: ${runVerdict(run)}`,
+        `- Status: ${runVerdict(run)}`,
         "",
         ...renderAnswer(run),
         ...(receipts ? ["## Check Receipts", "", ...(receipts.isDirectory() ? loadReceiptIo().pinnedReceiptLines(run.paths.runDir).map(oneLine) : ["- NOT verified: receipts/ is not a plain folder of this run, so CW did not read it"]), ""] : []),

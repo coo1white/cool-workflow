@@ -50,9 +50,9 @@ export function fenceAfter(line: string, open: string): string {
 /** report.md to a full page. All text is escaped; nothing is raw HTML. */
 export function reportToHtml(markdown: string, title = "Report"): string {
   const lines = markdown.split(/\r?\n/);
-  // The header's "- Verdict: WORD" becomes the stamp by the title, not a bullet.
-  const verdictAt = lines.findIndex((line) => /^- Verdict: \S+$/.test(line));
-  const verdict = lines[verdictAt]?.slice("- Verdict: ".length);
+  // The header's "- Status: WORD" becomes the stamp by the title, not a bullet.
+  const verdictAt = lines.findIndex((line) => /^- Status: \S+$/.test(line));
+  const verdict = lines[verdictAt]?.slice("- Status: ".length);
   const body: string[] = [];
   let fence = "";
   let listDepth = 0;
@@ -106,7 +106,7 @@ export function reportToHtml(markdown: string, title = "Report"): string {
   // Tailwind classes; REPORT_CSS is built from them (npm run build:css).
   // No run text goes in the band.
   const tones = { pass: "border-accent text-accent", warn: "border-warning text-warning", bad: "border-error text-error" };
-  const toneName = ({ PASS: "pass", BLOCKED: "warn", FAILED: "bad" } as Record<string, keyof typeof tones>)[verdict || ""];
+  const toneName = ({ DONE: "pass", BLOCKED: "warn", FAILED: "bad" } as Record<string, keyof typeof tones>)[verdict || ""];
   const stamp = verdict
     ? `<div class="stamp ${toneName || "dim"} float-right mb-3 ml-4 flex h-28 w-28 -rotate-[8deg] flex-col items-center justify-center gap-0.5 rounded-full border-[3px] font-mono text-[8px] uppercase tracking-[.2em] [box-shadow:inset_0_0_0_5px_var(--color-base-100),inset_0_0_0_6px_currentColor] ${toneName ? tones[toneName] : "border-base-content/40 text-base-content/60"}"><span>verifier-gated</span><b class="text-[22px] font-extrabold tracking-[.06em]">${escapeHtml(verdict)}</b><span>.cw/runs</span></div>`
     : "";

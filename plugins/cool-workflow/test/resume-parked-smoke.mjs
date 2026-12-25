@@ -68,7 +68,7 @@ function state(dir, runId) {
 }
 
 function verdictLine(s) {
-  return fs.readFileSync(s.paths.report, "utf8").split("\n").find((line) => line.startsWith("- Verdict"));
+  return fs.readFileSync(s.paths.report, "utf8").split("\n").find((line) => line.startsWith("- Status"));
 }
 
 const FAILING = "map:server-api";
@@ -107,7 +107,7 @@ try {
     assert.equal(done.steps.filter((step) => step.action === "accept" && step.taskId === "map:web-client").length, 0, "a worker that passed is not run again");
 
     const s = state(dir, runId);
-    assert.equal(verdictLine(s), "- Verdict: PASS", "the report verdict is PASS, not BLOCKED by the old park");
+    assert.equal(verdictLine(s), "- Status: DONE", "the report says DONE, not BLOCKED by the old park");
     const task = s.tasks.find((t) => t.id === FAILING);
     assert.equal(task.errors.filter((e) => e.code === "agent-delegation-parked").length, 2, "both parks stay on the record");
     assert.match(task.errors.find((e) => e.code === "agent-delegation-parked").message, /\(attempt 3\/3\)$/);
