@@ -470,6 +470,7 @@ process.exit(0);
   const r = runFlow(dir, { agentCmd: undefined });
   assert.equal(r.code, 1, "unconfigured agent must fail closed");
   assert.match(r.err, /no reviewer agent configured|CW_AGENT_COMMAND/, "should tell the operator how to configure");
+  assert.doesNotMatch(r.err, /ENDPOINT/, "a removed setting must not be offered");
 }
 
 // ---- Case 5: a failing gate stops the flow before any review ----

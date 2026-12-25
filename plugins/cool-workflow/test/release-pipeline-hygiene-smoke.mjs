@@ -15,6 +15,8 @@
 //      not the tag).
 //   3. No workflow-level `concurrency:` group may reference `matrix.*` (out of scope
 //      at workflow level → every run fails fast with a workflow-file error).
+//   5. A write permission at workflow level is for a workflow with ONE job; with
+//      more, each job names its own (a job that only builds must not hold it).
 //
 // Portable: node + fs only, no YAML dependency (the suite is zero-dep).
 
@@ -175,6 +177,20 @@ let checks = 0;
   assert.match(raw, /node-version: \["22", "24"\]/, "the two check matrix legs must be unchanged");
   assert.match(raw, /^ {2}cool-workflow-macos:$/m, "the macOS leg must still be defined");
   checks += 2;
+}
+
+// ---- Guard 5: a write permission is given to the job that needs it -------------
+for (const f of fs.readdirSync(wfDir).filter((n) => /\.ya?ml$/.test(n))) {
+  const text = fs.readFileSync(path.join(wfDir, f), "utf8");
+  const top = /^permissions:.*\n(?:[ #].*\n|\n)*/m.exec(text);
+  assert.ok(top, `${f}: must set permissions: at workflow level`);
+  const jobs = text.slice(text.search(/^jobs:/m)).match(/^ {2}[\w-]+:/gm) || [];
+  assert.ok(jobs.length > 0, `${f}: must have jobs`);
+  assert.ok(
+    jobs.length === 1 || !/: *write/.test(top[0]),
+    `${f}: has ${jobs.length} jobs, so a write permission goes on the job that needs it, not on the workflow`
+  );
+  checks += 1;
 }
 
 process.stdout.write(`release-pipeline-hygiene-smoke: ok (${checks} static guards)\n`);

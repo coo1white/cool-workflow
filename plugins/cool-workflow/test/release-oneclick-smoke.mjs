@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { tmpDir } from "./helpers/workspace.mjs";
 
 const pluginRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(pluginRoot, "..", "..");
@@ -73,6 +74,28 @@ function treeState() {
   assert.notEqual(r.code, 0, "missing version must fail");
   assert.match(r.err, /usage: node scripts\/release-oneclick\.mjs X\.Y\.Z/, "should print usage");
   assert.equal(treeState(), before, "a usage error must not touch the tree");
+}
+
+// ---- Case: a mistyped flag never becomes a real release ----------------------
+// Run in a temp repo with no origin: a real run stops at the origin check.
+{
+  const dir = tmpDir("cw-oneclick-args-");
+  for (const a of [["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"], ["tag", "--no-sign", "v1.0.0"]]) {
+    assert.equal(spawnSync("git", a, { cwd: dir }).status, 0);
+  }
+  const env = { CW_ONECLICK_REPO_ROOT: dir, CW_ONECLICK_GH_CMD: "false" };
+  for (const bad of ["--dryrun", "1.0.1", "extra"]) {
+    const r = run(["1.0.0", bad], env);
+    assert.equal(r.code, 1);
+    assert.ok(r.err.startsWith(`release-oneclick: unknown argument ${bad}; nothing was done`), r.err + r.out);
+    const f = spawnSync(process.execPath, [path.join(pluginRoot, "scripts", "release-flow.mjs"), "--release", "--version", "1.0.0", bad], { cwd: dir, encoding: "utf8", env: { ...process.env, CW_RELEASE_FLOW_GH_CMD: "false" } });
+    assert.equal(f.status, 1);
+    assert.ok(f.stderr.startsWith(`release-flow: unknown argument ${bad}; nothing was done`), f.stderr);
+  }
+  // npm keeps a --dry-run given without `--` and passes only this variable on.
+  const dry = run(["1.0.0"], { ...env, npm_config_dry_run: "true" });
+  assert.equal(dry.code, 0, dry.err);
+  assert.match(dry.out, /\[dry-run\] would resume at stage 3/);
 }
 
 // ---- Case: preflight failure stops stage 0 with NO side effects -------------

@@ -75,7 +75,11 @@ function main() {
   if (!SEMVER.test(next)) fail(`"${next}" is not a x.y.z version`);
 
   const current = JSON.parse(fs.readFileSync(path.join(pluginRoot, "package.json"), "utf8")).version;
-  if (next === current) {
+  const versionTs = path.join(pluginRoot, "src", "core", "version.ts");
+  // package.json moves last, so a bump that stopped half-way and was given up
+  // shows in version.ts: go on and put every surface back.
+  const givenUp = fs.existsSync(versionTs) && !fs.readFileSync(versionTs, "utf8").includes(`"${next}"`);
+  if (next === current && !givenUp) {
     // Idempotent for the STRUCTURED surfaces: re-running the bump for the same
     // version skips the writes (exit 0) rather than hard-failing. Required by
     // `release-flow --cut --version X` when the bump was already landed in a
@@ -94,8 +98,9 @@ function main() {
   const touched = [];
   const note = (rel) => touched.push(rel);
 
-  // 1. package.json (the single source of truth version:sync now reads from)
-  if (replaceFirstVersionField(path.join(pluginRoot, "package.json"), next)) note("package.json");
+  // 1. package.json moves LAST (step 6b): the same-version early exit above
+  //    reads it as "every structured surface is done", so a run that stops
+  //    half-way, on a failed build for one, must leave it at the old version.
 
   // 2. package-lock.json (tracked; only if present). The lockfile keeps the
   //    version in TWO places: the top-level "version" and the root-package
@@ -107,7 +112,6 @@ function main() {
 
   // 3. src/core/version.ts runtime constant (v2 moved it from the old flat
   //    version module into the core state layer)
-  const versionTs = path.join(pluginRoot, "src", "core", "version.ts");
   const vtsText = fs.readFileSync(versionTs, "utf8");
   const vtsNext = vtsText.replace(
     /(CURRENT_COOL_WORKFLOW_VERSION\s*=\s*)"[^"]*"/,
@@ -139,12 +143,13 @@ function main() {
   //     a git-tag formula with no sha256. Homebrew reads the version from the
   //     tag, so the ONLY literal that moves is `tag: "v<version>"` (an explicit
   //     `version` line would be redundant and brew audit rejects it). A targeted
-  //     exact-string swap keeps the file byte-formatting intact;
+  //     swap keeps the file byte-formatting intact, whatever version is there
+  //     (package.json does not name one that a half-done bump left);
   //     version-sync-check.mjs asserts the tag at HEAD, so it can never drift.
   const formula = path.join(repoRoot, "Formula", "cool-workflow.rb");
   if (fs.existsSync(formula)) {
     const text = fs.readFileSync(formula, "utf8");
-    const updated = text.split(`tag: "v${current}"`).join(`tag: "v${next}"`);
+    const updated = text.replace(/\btag: "v\d+\.\d+\.\d+"/, `tag: "v${next}"`);
     if (updated !== text) {
       fs.writeFileSync(formula, updated);
       note("Formula/cool-workflow.rb");
@@ -158,8 +163,11 @@ function main() {
   for (const cmd of [["npm", "run", "gen:manifests"], ["npm", "run", "build"]]) {
     process.stdout.write(`  run      ${cmd.join(" ")}\n`);
     const r = spawnSync(cmd[0], cmd.slice(1), { cwd: pluginRoot, stdio: "pipe", encoding: "utf8" });
-    if (r.status !== 0) fail(`${cmd.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
+    if (r.status !== 0) fail(`${cmd.join(" ")} failed (package.json is still at ${current}; run the same bump again once this is fixed):\n${r.stdout}\n${r.stderr}`);
   }
+
+  // 6b. package.json (the single source of truth version:sync now reads from).
+  if (replaceFirstVersionField(path.join(pluginRoot, "package.json"), next)) process.stdout.write("  updated  package.json\n");
 
   // 7. Content-surface gate or auto-fix (v0.1.52 corrective action).
   //    By default (--gate): run version-sync-check and FAIL if any content
@@ -196,24 +204,7 @@ function contentSurfaceFiles(next) {
 }
 
 function handleContentSurfaces(current, next) {
-  const allFiles = contentSurfaceFiles(next);
-
-  const missing = [];
-  for (const { path: rel, needle } of allFiles) {
-    const abs = path.join(repoRoot, rel);
-    if (!fs.existsSync(abs)) { missing.push({ rel, needle, reason: "file missing" }); continue; }
-    const text = fs.readFileSync(abs, "utf8");
-    // Own-line match, not a plain substring: every entry here is a line this
-    // function itself appends (`\n${needle}\n`) when missing, and a bare
-    // version number can otherwise coincidentally already appear in the
-    // doc's unrelated prose (an example command, a cross-reference) without
-    // the real version-history line actually being present. See
-    // version-sync-check.mjs's checkIncludesOwnLine for the matching CI-side
-    // gate (found live: v0.2.4's bump masked a real missing footer line in
-    // the release-tooling man page, now docs/reference.md, this way).
-    const hasOwnLine = text.split("\n").some((line) => line.trim() === needle);
-    if (!hasOwnLine) missing.push({ rel, needle });
-  }
+  const missing = missingContent(next);
 
   if (missing.length === 0) {
     process.stdout.write(`\nContent surfaces PASS — every file includes ${contentNeedle(next)}.\n`);
@@ -229,13 +220,10 @@ function handleContentSurfaces(current, next) {
       fs.appendFileSync(abs, `\n${needle}\n`);
       process.stdout.write(`  +     ${rel}\n`);
     }
-    // Re-run version-sync-check to confirm all content surfaces now pass.
-    const reSync = spawnSync("npm", ["run", "--silent", "version:sync"], {
-      cwd: pluginRoot, stdio: "pipe", encoding: "utf8"
-    });
-    if (reSync.status !== 0) {
-      return { ok: false, error: `version:sync still fails after auto-append:\n${reSync.stdout}\n${reSync.stderr}` };
-    }
+    // Read the files again. version:sync is no help here: it reads the commit
+    // at HEAD, which cannot hold a line appended just now.
+    const still = missingContent(next);
+    if (still.length > 0) return { ok: false, error: `still missing after auto-append: ${still.map((m) => m.rel).join(", ")}` };
     process.stdout.write(`Content surfaces auto-filled. Edit prose in:\n`);
     for (const { rel } of missing) process.stdout.write(`  ${rel}\n`);
     return { ok: true };
@@ -250,6 +238,27 @@ function handleContentSurfaces(current, next) {
   lines.push("Fix with:  npm run bump:version -- " + next + " --content  (auto-fill placeholders)");
   lines.push("   or edit each file manually to add the version reference.");
   return { ok: false, error: lines.join("\n") };
+}
+
+/** The content surfaces on disk that lack the line `next` needs. */
+function missingContent(next) {
+  const missing = [];
+  for (const { path: rel, needle } of contentSurfaceFiles(next)) {
+    const abs = path.join(repoRoot, rel);
+    if (!fs.existsSync(abs)) { missing.push({ rel, needle }); continue; }
+    const text = fs.readFileSync(abs, "utf8");
+    // Own-line match, not a plain substring: every entry here is a line
+    // --content appends (`\n${needle}\n`) when missing, and a bare
+    // version number can otherwise coincidentally already appear in the
+    // doc's unrelated prose (an example command, a cross-reference) without
+    // the real version-history line actually being present. See
+    // version-sync-check.mjs's checkIncludesOwnLine for the matching CI-side
+    // gate (found live: v0.2.4's bump masked a real missing footer line in
+    // the release-tooling man page, now docs/reference.md, this way).
+    const hasOwnLine = text.split("\n").some((line) => line.trim() === needle);
+    if (!hasOwnLine) missing.push({ rel, needle });
+  }
+  return missing;
 }
 
 main();

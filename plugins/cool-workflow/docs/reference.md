@@ -976,14 +976,16 @@ check` does: with no shell. Native Windows is not supported; use WSL.
 
 Publishing is tag-driven. `release.yml` and `npm-publish.yml` fire on a
 push of a `v*` tag; the auto-patch job dispatches `npm-publish.yml` on the
-tag it makes. No tag, nothing new on npm. Release notes come from
-`gh release create --generate-notes`; there is no changelog file.
-The notes start at the release before by version order, not GitHub's
-pick. After each release `scripts/release-notes-check.mjs --tag vX.Y.Z
---fix` re-reads them, regenerates a wrong range, and fails the job if it
-stays wrong. A manual run of `release.yml` (workflow_dispatch) does the
-same for every past release (`--all --fix`). Hand-written notes are left
-alone.
+tag it makes. No tag, nothing new on npm. There is no changelog file. An
+automatic release takes its notes from `gh release create
+--generate-notes`; the operator's cut writes its own (the reviewer's
+sentence, up to six changes, links). Generated notes start at the release
+before by version order, not GitHub's pick. After each release
+`scripts/release-notes-check.mjs --tag vX.Y.Z --fix` re-reads them,
+regenerates a wrong range, and fails the job if it stays wrong. A manual
+run of `release.yml` (workflow_dispatch) does the same for every past
+release (`--all --fix`). It leaves notes alone that GitHub did not
+generate.
 
 ### Hard rules
 
@@ -999,9 +1001,12 @@ Do not work around them by hand.
   merge commit; cut again.
 - Never `git tag` directly. Never bypass `release-flow.mjs`.
 - Never write a verdict file yourself. The independent reviewer must run
-  able to execute commands. A read-only or low-effort verdict is never
-  trusted (`CW_RELEASE_REVIEW=1` raises the wrapper's effort and lets it
-  write to the workspace).
+  able to execute commands; do not trust a read-only or low-effort
+  verdict. No script checks this. `release-flow.mjs` sets
+  `CW_RELEASE_REVIEW=1` for the reviewer: `builtin:codex` then runs at
+  high effort and may write to the workspace, and `builtin:muse` runs at
+  medium effort. `builtin:claude` asks for only the `Read`, `Grep` and
+  `Glob` tools, so for a review set a command that can run `git`.
 
 ### Automatic releases
 
@@ -1016,10 +1021,10 @@ repository and succeeded. It works on that run's commit
    subject starts with `chore(release)`; the commit is already in the
    newest release tag's history; or no shipped file changed since that
    tag's parent on `main`. "Shipped" is the `SHIPPED` list in the script:
-   `src/`, `dist/`, `apps/`, `workflows/`, `skills/`, `agents/`,
-   `commands/`, `hooks/`, `manifest/`, `ui/`, the runtime scripts
-   (`scripts/cw.js`, `scripts/agents/`, `scripts/children/`, ...),
-   `package.json` and the vendor plugin manifests; test folders in them do
+   `src/`, `dist/`, `apps/`, `skills/`, `agents/`, `commands/`, `hooks/`,
+   `manifest/`, the runtime scripts (`scripts/cw.js`, `scripts/agents/`,
+   the two scripts `hooks/hooks.json` starts), `package.json`,
+   `tsconfig.json` and the vendor plugin manifests; test folders in them do
    not count. A change to tests, docs, CI or release tooling alone does
    not release. It also skips when a commit since that tag needs a
    major. CW follows Semantic Versioning, and the commit messages
@@ -1040,7 +1045,7 @@ repository and succeeded. It works on that run's commit
    pending; cut it first. When `package.json` already holds the next
    version (a prep PR raised it), the bump commit is empty.
 2. **Bump** (`release-auto-patch.mjs bump`): `npm run bump:version --
-   X.Y.Z` on that commit, `git add -u`, one commit by
+   X.Y.Z --content` on that commit, `git add -u`, one commit by
    `github-actions[bot]`, and an annotated tag `vX.Y.Z`. The commit is
    detached: it is never pushed to `main`.
 3. **Gate**: `release-gate.mjs` on the tag commit (build, full test suite,
@@ -1078,17 +1083,22 @@ To stop automatic releases, set the repository variable
 Variables). Remove it, or set any other value, to start them again.
 
 **`main` lags behind npm.** The bump commit lives only on the tag. After
-an automatic patch, `main`'s `package.json`, `src/core/version.ts`, the
+an automatic release, `main`'s `package.json`, `src/core/version.ts`, the
 vendor manifests and `Formula/cool-workflow.rb` still name the last
-version an operator cut landed on `main`. `version:sync` only checks that
-`main`'s surfaces agree with each other. The next patch number always
+version a bump PR put on `main`. `version:sync` only checks that
+`main`'s surfaces agree with each other. The next version always
 comes from the tags. `npm run release:doctor` with no version uses
-`main`'s version; give it the minor you mean to cut. A bump PR (subject
-`chore(release): ...`) does not start a patch; any other merge before the
-cut makes `auto-patch` fail with "an operator release is pending" until
-the `vX.Y.0` tag exists.
+`main`'s version; give it the version you mean to cut. A bump PR (subject
+`chore(release): ...`) starts no release. When it named a version past the
+next automatic one, a later merge makes `auto-patch` fail with "an
+operator release is pending" until that version's tag exists. (It skips
+instead when no shipped file changed since the last tag, or when it finds
+a commit that needs a major.)
 
 ### The operator's cut
+
+`X.Y.0` below is the version you cut: `X.0.0` for a major. The same steps
+cut any other version by hand.
 
 1. **Agent prep.** Land the version bump as its own PR:
    `npm run bump:version -- X.Y.0 --content`. Before handing over, run
@@ -1105,27 +1115,40 @@ the `vX.Y.0` tag exists.
 
 - **Stage 0, preflight** (`scripts/release-preflight.mjs`, the same checks
   as the doctor). It stops before anything is done when one fails.
+- **Bump PR**, only when the prep PR has not landed (`package.json` is not
+  at the version yet): it opens one from `release/vX.Y.0-bump`, sets it to
+  merge on green, and waits up to 30 minutes for the merge.
 - **Wait for CI**: the required checks on the cut commit, up to 45
-  minutes. A red check stops the release here.
+  minutes. A red check stops the release here. `--local-tests` skips the
+  wait.
 - **The cut** (`release-flow.mjs --cut --push`): the gate, the
   independent review, the signed verdict commit, and the tag.
 - **Push only the tag** (`refs/tags/vX.Y.Z`). The verdict commit is a
   one-hop leaf on the reviewed commit, reached through the tag alone, so
   branch protection never blocks it.
-- **GitHub Release**, then it waits for `release` and `npm-publish` and
-  confirms `npm view`. The `npm-publish` run waits in the `npm`
-  environment until you approve it on GitHub; the script prints its
-  address.
-- **Verdict-record PR** from a `release/vX.Y.Z-record` branch. Then it
-  switches back to the branch it was run from and says `back on main.`
+- **GitHub Release**, made by the same `release-flow.mjs` run.
+- **Verdict-record PR** from a `release/vX.Y.0-record` branch. Then it
+  goes back to the branch that was checked out and says `back on
+  <branch>.` After a fresh cut that is `release/vX.Y.0-cut`, not `main`:
+  run `git checkout main` yourself.
+- **Wait for `release` and `npm-publish`**, then confirm with `npm view`.
+  The `npm-publish` run waits in the `npm` environment until you approve
+  it on GitHub; the script prints its address.
 
-A re-run after any failure resumes: a tag that already exists goes
-straight to the CI wait. When the tag is only local (its push failed), the
-resume pushes it only after it checks that the tag commit carries
-`.cw-release/review-<tag~1>.verdict` whose first line is
-`APPROVED <tag~1>`, with a `.sig` that `verify-verdict-signature.mjs`
-accepts against `origin/main`'s `.cw-release/verdict-signing.pub`.
-Anything less is refused and nothing is pushed.
+A re-run after any failure resumes: a tag that already exists goes straight
+to the record PR and the waits. When the tag is only local (its push
+failed), the resume pushes it only after it checks that the tag commit
+carries `.cw-release/review-<tag~1>.verdict` whose first line is `APPROVED
+<tag~1>`, with a `.sig` that `verify-verdict-signature.mjs` accepts against
+`origin/main`'s `.cw-release/verdict-signing.pub`. Anything less is refused
+and nothing is pushed.
+
+`npm run release` also takes `--local-tests` and `--dry-run` (stage 0
+runs, git fetches; no branch, PR, commit, tag or push). More flags of
+`release-flow.mjs`: `--dry-run` with `--cut` (the gate and the review run,
+then it stops before the bump), `--prev-tag <tag>` (where the review's diff
+starts), `--agent-command`, `--agent-model`, and `--allow-stale-head` (cut
+a HEAD that is not the `origin/main` tip).
 
 ```bash
 npm run release -- X.Y.0                    # the operator's cut
@@ -1137,6 +1160,10 @@ node scripts/release-flow.mjs --cut --version X.Y.0 --push --preflight-only
 node scripts/release-flow.mjs --release --version X.Y.0 [--soft]   # make the GitHub Release for a pushed tag
 ```
 
+Both scripts stop with exit 1 at an argument they do not know, so a
+mistyped `--dry-run` is not a real cut. `npm run release X.Y.0 --dry-run`
+(no `--`) is a dry run too.
+
 ### release:doctor
 
 ```text
@@ -1144,11 +1171,13 @@ npm run release:doctor [-- X.Y.Z] [--json] [--offline]
 ```
 
 A fast preflight: a few seconds, no tests, no gate, no reviewer, no model,
-and no change to anything. It lists ALL problems in one run, each with the
-command that fixes it. The version defaults to `package.json`'s.
+and no change but a `git fetch origin main`. It lists ALL problems in one
+run, each with the command that fixes it. The version defaults to
+`package.json`'s.
 
 | Check | Fails when | Fix it gives |
 |---|---|---|
+| `version`, `origin`, `fetch` | the version is not `X.Y.Z`; there is no `origin` remote; `git fetch origin main` fails | pass a version; `git remote add origin <url>` |
 | `head-current` | after `git fetch origin main`, HEAD is not the `origin/main` tip | `git checkout main && git pull --ff-only origin main` |
 | `cut-branch` | a local `release/vX.Y.Z-cut` branch holds old code the tool did not make (a `warn` when the release run will remove it) | `git log origin/main..release/vX.Y.Z-cut`, keep what you need, then `git branch -D release/vX.Y.Z-cut`. The doctor never deletes it. |
 | `clean-tree` | `git status --porcelain -uno` is not empty | commit or stash |
@@ -1157,7 +1186,7 @@ command that fixes it. The version defaults to `package.json`'s.
 | `signing-key` | `.cw-release/verdict-signing.pub` is committed and `CW_RELEASE_VERDICT_PRIVKEY` is not set, or is not a readable file (the key is never read or printed) | `export CW_RELEASE_VERDICT_PRIVKEY=$HOME/.cw-keys/verdict-signing.key` |
 | `git-identity` | `user.email` is not set; a `warn` when it is not a `@users.noreply.github.com` address | `git config user.email "<id>+<login>@users.noreply.github.com"` |
 | `gh` | (`warn`) `gh auth status` fails | `gh auth login` |
-| `tag-local`, `tag-remote` | (`warn`) `vX.Y.Z` exists; the release run resumes it | — |
+| `tag-local`, `tag-remote` | (`warn`) `vX.Y.Z` exists; the release run resumes it. `tag-remote` fails when origin cannot be asked | — |
 | `tools` | (info) node and npm versions | — |
 
 Diagnostics go to stderr. `--json` prints
@@ -1178,17 +1207,20 @@ a tag, a remote branch or `main`.
 ### The gate and the review
 
 The gate (`scripts/release-gate.mjs`) has five steps: build, tests,
-substance, test evidence, branch naming. In a cut, the tests step is
-`--tests-from-ci`: it does not run the suite on the operator's machine. It
-reads GitHub's check runs for the exact HEAD sha and passes only when every
-required check is there, made by GitHub Actions for that sha, completed,
-with conclusion `success`. The required checks are `check (22)` and
-`check (24)`, named once in `REQUIRED_CHECKS` in
+substance (a file changed outside `src/types/` and `dist/` since the last
+release), test evidence (a test file changed since then), branch naming (no
+`feat/v0.5`-like branch). A clone where no release tag can be seen fails,
+unless `CW_FIRST_RELEASE=1` says this is the first one. In a cut, the tests
+step is `--tests-from-ci`: it does not run the suite on the operator's
+machine. It reads GitHub's check runs for the exact HEAD sha and passes
+only when every required check is there, made by GitHub Actions for that
+sha, completed, with conclusion `success`. The required checks are `check
+(22)` and `check (24)`, named once in `REQUIRED_CHECKS` in
 `scripts/release-ci-checks.mjs`. A missing, queued, failed, cancelled,
-skipped or timed-out check; a `gh` that is missing, logged out or
-failing; an `origin` not on github.com; a reply that is not JSON: each
-fails the gate with its fix. Nothing falls back to a local run. On a pass
-the gate writes `.cw-release/gate-ci-<sha>.json` (not tracked), and
+skipped or timed-out check; a `gh` that is missing, logged out or failing;
+an `origin` not on github.com; a reply that is not JSON: each fails the
+gate with its fix. Nothing falls back to a local run. On a pass the gate
+writes `.cw-release/gate-ci-<sha>.json` (not tracked), and
 `release-flow.mjs` puts the run URLs into the reviewer's input.
 
 `--local-tests` (or `CW_RELEASE_LOCAL_TESTS=1`) runs the full `test:gate`
@@ -1198,22 +1230,32 @@ tag-push gate in `release.yml` does that in CI. `CW_RELEASE_GATE_GH_CMD`
 replaces the `gh` binary in tests.
 
 The review is delegated to an agent through `CW_AGENT_COMMAND`; CW starts
-it argv-style and pulls in no model SDK. The reviewer does not run the
-gate again. It judges what the gate cannot (`agents/release-reviewer.md`).
-Its last act is to write the verdict file,
-`.cw-release/review-<sha>.verdict`, whose first line is exactly
-`APPROVED <sha>`, or `REJECTED` with `kind: semantic-review` and numbered
-findings at repo-relative `file:line` places. Markdown around a rejection
-(`**REJECTED**`, `### REJECTED`, `1)` or `- ` lists) is taken off first.
-Any other text is invalid output: the cut stops and no tag is made. A
-reviewer that has rejected the same line of commits twice rejects a third
-time with its earlier verdicts as evidence, and hands the decision to the
-operator. When the reviewer exits non-zero, the flow stops with `reviewer
-agent exited <code> — no verdict trusted.` and the last 20 lines it wrote.
+it argv-style and pulls in no model SDK. It gets 30 minutes
+(`CW_AGENT_TIMEOUT_MS` changes that) and none of the signing keys. The
+reviewer does not run the gate again. It judges what the gate cannot
+(`agents/release-reviewer.md`). Its final message on stdout is the verdict,
+and `release-flow.mjs` saves it as `.cw-release/review-<sha>.verdict`; when
+the reviewer or its wrapper wrote that file itself, the file is read
+instead. The verdict starts with exactly `APPROVED <sha>`, or `REJECTED`
+with `kind: semantic-review` and numbered findings at repo-relative
+`file:line` places. Markdown around a rejection (`**REJECTED**`, `###
+REJECTED`, `1)` or `- ` lists) is taken off first. On stdout, text before
+the verdict is dropped, and a `REJECTED` line wins over an `APPROVED` one.
+With no such line, or another sha, the cut stops and no tag is made. A
+reviewer that has rejected the same line of commits twice does not review
+it a third time: it hands the decision to the operator. When the reviewer
+exits non-zero, the flow stops with `reviewer agent exited <code> — no
+verdict trusted.` and the last 20 lines it wrote.
 
 After the review, before any bump, the cut checks the tracked tree again.
 A change now came from the gate or the reviewer; the cut stops, names the
-files, and signs nothing.
+files, and commits and tags nothing. (The verdict is signed by then; it
+stays in `.cw-release/`, not committed.)
+
+Before the review a cut can also try other agents live:
+`CW_PREFLIGHT_VENDORS=codex,muse` runs `scripts/vendor-preflight.mjs` on
+them, with real model calls. A failure is a warning, never a stop.
+`CW_SKIP_VENDOR_PREFLIGHT=1` turns it off.
 
 | Platform | Reviewer config |
 |---|---|
@@ -1222,9 +1264,9 @@ files, and signs nothing.
 | Gemini | `CW_AGENT_COMMAND="gemini -p {{input}}"` |
 | OpenCode | `CW_AGENT_COMMAND="opencode run -m <provider/model> {{input}}"` |
 
-`{{input}}` becomes the reviewer prompt's path. A headless reviewer needs
-permission to write the verdict file (hence `acceptEdits` for claude) and
-must be logged in.
+`{{input}}` becomes the reviewer prompt's path. A headless reviewer must be
+logged in, and must be able to read the repository and run `git` without
+asking. It needs no permission to write: the verdict on stdout is enough.
 
 ### Changing a default
 
@@ -1240,7 +1282,7 @@ is enough; from 1.0, the major). Missing one is a REJECT.
 
 `grep -q '^APPROVED'` alone cannot tell a real verdict from a hand-written
 one. Set up ed25519 signing once (`scripts/verdict-keygen.mjs` makes the
-key pair):
+key pair; when either file is there already it writes nothing and exits 1):
 
 ```bash
 node scripts/verdict-keygen.mjs --out-dir "$HOME/.cw-keys"
@@ -1252,8 +1294,10 @@ export CW_RELEASE_VERDICT_PRIVKEY="$HOME/.cw-keys/verdict-signing.key"   # keep 
 ```
 
 `.cw-release/` is at the repo root, not under `plugins/cool-workflow/`.
-Once `verdict-signing.pub` is committed, `release-flow.mjs` signs every
-verdict it writes (a `.sig` file next to the `.verdict`), and
+With `CW_RELEASE_VERDICT_PRIVKEY` set, `release-flow.mjs` signs every
+approval, `--check` included (a `.sig` file next to the `.verdict`). Once
+`verdict-signing.pub` is committed, a cut without its private key stops in
+the preflight, and
 `release.yml`, `npm-publish.yml` and the local hook
 `scripts/block-unapproved-tag.mjs` (it refuses an unsigned tag) all
 require a valid signature on top of the `APPROVED` line.
@@ -1270,7 +1314,9 @@ release verifier from origin/main, not from the tag" copies each file with
 `$RUNNER_TEMP/cw-release-verifier/` and runs it there, against the tag
 checkout. If `origin/main` cannot be fetched or lacks a file, the step
 fails and nothing is published. The public key also comes from
-`origin/main`. This holds while `main` stays protected.
+`origin/main`. This holds while `main` stays protected. The `auto-patch`
+job runs the copy in its own checkout (a `main` commit and its bump) before
+it pushes the tag; `npm-publish.yml` then checks that tag as above.
 
 ### npm publishing trust
 
@@ -1317,7 +1363,7 @@ node test/<nearest>-smoke.mjs
 npm run test:unit
 npm test                    # a fast sample (npm run test:gate runs all smokes)
 npm run gen:manifests -- --check
-npm run release:check       # the full dry-run gate
+npm run release:check       # the dry-run gate, with a sample of the smokes
 ```
 
 `npm run release:check` does no harm: no tag, push or publish. It runs
@@ -1341,9 +1387,13 @@ docs presence, `dist:check`, `purity:check`, `lang:check`, `check`,
 `npm run bump:version -- X.Y.Z` rewrites every structured version surface
 from `package.json`: `package.json`, `src/core/version.ts`,
 `manifest/plugin.manifest.json` (then `gen:manifests` carries it to the
-vendor manifests), each `apps/*/app.json` (top-level `version` only), and
-`Formula/cool-workflow.rb` (`tag:`). It replaces `old -> new` only, so
-older references stay. It then rebuilds `dist/` and runs `version:sync`.
+vendor manifests), each `apps/*/app.json` (top-level `version` only; not
+an app marked as an example), and `Formula/cool-workflow.rb` (`tag:`). It
+changes those fields only, so older version numbers elsewhere stay. It then
+rebuilds `dist/`, moves `package.json` last and checks this page's footer
+line. A bump that stopped half-way is finished by running it again, or put
+to another version (the old one too) by a bump to that one. It does not
+check the new versions: commit, then run `version:sync`.
 
 `npm run version:sync` (`scripts/version-sync-check.mjs`) checks those
 surfaces agree, reading them from `git show HEAD:<path>`, not the working
@@ -1352,12 +1402,10 @@ That line is `X.Y.0` for a minor or major, and the same `X.Y.0` line for a
 patch, so a patch adds no line. `bump:version` fails when the line is
 missing; `--content` appends it.
 
-Two traps:
-
-- A stale `dist/core/version.js` after a bump is the tsc cache:
-  `rm -f .cache/tsconfig.tsbuildinfo && npm run build`.
-- If gate mode ran first, `--content` says "already at X". Revert the
-  structured files and run `--content` again from the old version.
+One trap: a stale `dist/core/version.js` after a bump is the tsc cache:
+`rm -f .cache/tsconfig.tsbuildinfo && npm run build`. A second run at the
+same version changes no version field but still checks the footer line; with
+`--content` it adds a missing one, committed bump or not.
 
 ### Wiki publish
 

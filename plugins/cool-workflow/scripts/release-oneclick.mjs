@@ -72,7 +72,9 @@ const pluginRoot = path.resolve(scriptsDir, "..");
 const repoRoot = process.env.CW_ONECLICK_REPO_ROOT ? path.resolve(process.env.CW_ONECLICK_REPO_ROOT) : path.resolve(pluginRoot, "..", "..");
 
 const argv = process.argv.slice(2);
-const DRY_RUN = argv.includes("--dry-run");
+// `npm run release X.Y.Z --dry-run` (no `--` before it): npm keeps the flag for
+// itself and says so only in this variable. It must not become a real release.
+const DRY_RUN = argv.includes("--dry-run") || process.env.npm_config_dry_run === "true";
 const LOCAL_TESTS = argv.includes("--local-tests") || process.env.CW_RELEASE_LOCAL_TESTS === "1";
 const version = argv.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 
@@ -138,6 +140,10 @@ function poll({ label, timeoutMs, intervalMs, probe }) {
 
 if (!version) {
   die("usage: node scripts/release-oneclick.mjs X.Y.Z [--dry-run] [--local-tests]");
+}
+const unknownArg = argv.find((a) => a !== version && a !== "--dry-run" && a !== "--local-tests");
+if (unknownArg !== undefined) {
+  die(`unknown argument ${unknownArg}; nothing was done`, "usage: node scripts/release-oneclick.mjs X.Y.Z [--dry-run] [--local-tests]");
 }
 
 // ---- resume detection (before anything else) --------------------------------
