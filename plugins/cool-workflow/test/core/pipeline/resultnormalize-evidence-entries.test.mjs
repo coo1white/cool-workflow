@@ -52,9 +52,10 @@ assert.deepEqual(evidence(["free text", "a.ts:1", "a.ts:1"]), ["free text", "a.t
 const findings = envelope({ findings: [{ id: "a", path: "src/a.ts", line: 10 }, { id: "b", evidence: [{ file: "src/b.ts", line: 2 }] }, { id: "c", line: "src/c.ts:7" }, { id: "d", file: "src/d.ts", line: 5, refs: ["src/e.ts:1"] }, { id: "e", path: "src/f.ts", line: 6, evidence: ["src/g.ts:2"] }, { id: "f", file: "src/h.ts", line: 4, detail: "it imports './e.js'" }], evidence: ["a.ts:1"] }).findings;
 assert.deepEqual(findings.map((f) => f.evidence), [["src/a.ts:10"], ["src/b.ts:2"], ["src/c.ts:7"], ["src/d.ts:5", "src/e.ts:1"], ["src/f.ts:6", "src/g.ts:2"], ["src/h.ts:4"]]);
 
-// A deep value is not read again at each depth.
+// A deep value is not read again at each depth. The call stack on macOS is smaller
+// than on Linux and ends before 2,500; a result nested deeper than that is refused.
 const started = performance.now();
-evidence([JSON.parse(`${'{"file":"a.ts","range":'.repeat(2500)}1${"}".repeat(2500)}`)]);
-assert.ok(performance.now() - started < 2000, "2,500 ranges in one another are read in no time");
+evidence([JSON.parse(`${'{"file":"a.ts","range":'.repeat(1000)}1${"}".repeat(1000)}`)]);
+assert.ok(performance.now() - started < 500, "1,000 ranges in one another are read in no time");
 
 console.log("resultnormalize-evidence-entries: ok");
