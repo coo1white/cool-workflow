@@ -104,21 +104,23 @@ fs.rmSync(path.join(host, "lib2-copy"), { recursive: true });
 fs.symlinkSync(source, path.join(host, "link"));
 assert.match(String(digest(host)), /^sha256:/);
 
-// A plain repo: the digest v0.5.0 made, and reading it does not write its index.
+// A plain repo: the digest v0.5.0 made. With no change only `git status` runs, and it
+// does not write the index. With one `git diff` runs too, and it may, as in v0.5.0.
 const flat = newRepo(path.join(work, "flat"));
 fs.writeFileSync(path.join(flat, "d"), "d\n");
 git(flat, "add", "d");
 git(flat, "commit", "-qm", "d");
 assert.equal(digest(flat), plain(flat));
 fs.utimesSync(path.join(flat, "a.txt"), 1, 1); // git would now like to refresh its index
+const index = fs.readFileSync(path.join(flat, ".git", "index"));
+assert.equal(readCodeState(flat).dirty, false);
+assert.deepEqual(fs.readFileSync(path.join(flat, ".git", "index")), index, "a repo with no change: the index is not written");
 fs.rmSync(path.join(flat, "d"));
 fs.mkdirSync(path.join(flat, "d"));
 fs.writeFileSync(path.join(flat, "d", "new"), "new\n");
 fs.symlinkSync(source, path.join(flat, "to-repo"));
 git(flat, "add", "to-repo");
-const index = fs.readFileSync(path.join(flat, ".git", "index"));
 assert.equal(digest(flat), plain(flat, "d/new"));
-assert.deepEqual(fs.readFileSync(path.join(flat, ".git", "index")), index, "the index is not written");
 
 // A rename git sees only through `add -N` is " R new\0old". The old name must not
 // be taken for an entry: cut to a path, a short one is "", the project itself,
