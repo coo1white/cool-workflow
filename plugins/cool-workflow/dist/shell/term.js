@@ -1,5 +1,6 @@
 // shell/term.ts — terminal styling, TTY-gated so a piped run prints plain text.
-function colorEnabled(stream = process.stderr, env = process.env) {
+// With no stream given, the text is for stdout; text for stderr names it.
+function colorEnabled(stream = process.stdout, env = process.env) {
     if ((env.NO_COLOR ?? "") !== "" || (env.CW_NO_COLOR ?? "") !== "")
         return false;
     if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== "" && env.FORCE_COLOR !== "0")
@@ -8,6 +9,13 @@ function colorEnabled(stream = process.stderr, env = process.env) {
     if (env.TERM === "dumb")
         return false;
     return Boolean(stream.isTTY);
+}
+/** Text for a terminal: each control or bidi character shows as its \uXXXX code, so text from an
+ *  agent or a file cannot move the cursor or set the title. Text CW styled itself, tab and newline stay. */
+export function forTerminal(text, stream) {
+    if (!stream.isTTY)
+        return text;
+    return text.replace(/\x1b\[(?:[12]|3[123])m[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]*\x1b\[0m|\r\n|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, (c) => (c.length > 1 ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
 }
 const ansi = {
     reset: "\x1b[0m",

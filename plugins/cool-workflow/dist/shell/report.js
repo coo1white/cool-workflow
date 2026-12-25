@@ -7,16 +7,11 @@ import * as path from "node:path";
 import { createRequire } from "node:module";
 import { tasksOf, updatePhaseStatuses } from "../core/pipeline/drive-decide.js";
 import { normalizeResultEnvelope } from "../core/pipeline/result-normalize.js";
-import { pathFrom } from "../core/util/cli-args.js";
+import { oneLine, pathFrom } from "../core/util/cli-args.js";
 import { isVerdictTaskId, receiptIdsIn } from "../core/trust/evidence-grounding.js";
-import { reportToHtml } from "../core/format/report-html.js";
+import { fenceAfter, reportToHtml } from "../core/format/report-html.js";
 import { readInside, replaceFile } from "./fs-atomic.js";
 import { verifyTelemetryLedger } from "./telemetry-ledger-io.js";
-/** Control characters (not tab) become spaces, so a value from state.json
- *  cannot start a new line in report.md. */
-function oneLine(value) {
-    return value.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, " ");
-}
 /** The run's one lifecycle word: running, failed, completed, or queued. */
 export function runVerdict(run) {
     const tasks = run.tasks;
@@ -62,8 +57,11 @@ function renderTelemetry(run) {
 function loadReceiptIo() {
     return createRequire(import.meta.url)("./receipt-io.js");
 }
-function receiptNote(run, ref) {
-    return receiptIdsIn([ref]).map((id) => ` — ${loadReceiptIo().pinnedReceiptNote(run.paths.runDir, id)}`).join("");
+/** One evidence entry, and under it CW's own word on each receipt it cites. An entry is one line that
+ *  opens no list of its own, so it cannot write such a line itself. */
+function evidenceLines(run, ref) {
+    const notes = receiptIdsIn([ref]).map((id) => `  - CW: ${oneLine(loadReceiptIo().pinnedReceiptNote(run.paths.runDir, id))}`);
+    return [closeFence(`- ${oneLine(ref).replace(/^\s*(?=[-*+]\s)/, "\\")}`), ...notes];
 }
 /** The answer as data: the completed verdict/synthesis task's id, summary
  *  and evidence, or null when there is none. */
@@ -84,11 +82,21 @@ function renderAnswer(run) {
     const answer = reportAnswer(run);
     if (!answer)
         return [];
-    const lines = ["## Answer", "", answer.summary, ""];
+    // The agent's words: a heading in them must not pass for one of CW's own sections, such as Check Receipts.
+    // In code a "# note" is no heading, but viewers agree on what is code only when each fence starts its line.
+    const sure = !/\r(?!\n)|^ {0,3}<|[^`~\n](?:```|~~~)/m.test(answer.summary);
+    let fence = "";
+    const summary = answer.summary.split("\n").map((line) => ((fence = fenceAfter(line, fence)) && sure ? line : line.replace(/^( {0,3})(#{1,6}\s|[-=]+\s*$)/gm, "$1\\$2"))).join("\n");
+    const lines = ["## Answer", "", closeFence(summary), ""];
     if (answer.evidence.length)
-        lines.push("Evidence:", "", ...answer.evidence.map((ref) => `- ${oneLine(ref)}${receiptNote(run, ref)}`), "");
+        lines.push("Evidence:", "", ...answer.evidence.flatMap((ref) => evidenceLines(run, ref)), "");
     lines.push(`Full result: ## Results, ### ${answer.taskId}`, "");
     return lines;
+}
+/** An agent's text, plus the closing mark of a code fence it left open, so what CW writes next is not code. */
+function closeFence(text) {
+    const open = text.split("\n").reduce((fence, line) => fenceAfter(line, fence), "");
+    return open ? `${text}\n${open}` : text;
 }
 function renderResults(run) {
     const completed = run.tasks.filter((t) => t.status === "completed");
@@ -97,7 +105,7 @@ function renderResults(run) {
     const lines = [];
     for (const task of completed) {
         const text = task.resultPath ? readInside(task.resultPath, run.paths.runDir) : undefined;
-        lines.push(`### ${task.id}`, "", `Result: ${task.resultPath}`, "", text?.trim() ?? "_Result file is not present on this host; state metadata remains inspectable._", "");
+        lines.push(`### ${task.id}`, "", `Result: ${task.resultPath}`, "", closeFence(text?.trim() ?? "_Result file is not present on this host; state metadata remains inspectable._"), "");
     }
     return lines;
 }
@@ -127,7 +135,7 @@ export function renderReport(run) {
         `- Verdict: ${runVerdict(run)}`,
         "",
         ...renderAnswer(run),
-        ...(fs.lstatSync(path.join(run.paths.runDir, "receipts"), { throwIfNoEntry: false })?.isDirectory() ? ["## Check Receipts", "", ...loadReceiptIo().pinnedReceiptLines(run.paths.runDir), ""] : []),
+        ...(fs.lstatSync(path.join(run.paths.runDir, "receipts"), { throwIfNoEntry: false })?.isDirectory() ? ["## Check Receipts", "", ...loadReceiptIo().pinnedReceiptLines(run.paths.runDir).map(oneLine), ""] : []),
         "## Phase Status",
         "",
         "| Phase | Status | Completed | Total |",

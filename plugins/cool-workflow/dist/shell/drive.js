@@ -10,7 +10,7 @@ import { acceptResult, prepareWorker } from "./worker.js";
 import { commitRun } from "./commit.js";
 import { writeReport } from "./report.js";
 import { DRIVE_TTY_CLAIM, MAX_TIMER_MS, runAgent } from "./execution-backend/agent.js";
-import { phaseProgressLine } from "./term.js";
+import { forTerminal, phaseProgressLine } from "./term.js";
 /** Progress goes to stderr: on for a TTY, CW_DRIVE_PROGRESS=0/1 forces it. */
 function progressEnabled() {
     if (process.env.CW_DRIVE_PROGRESS === "0")
@@ -19,7 +19,7 @@ function progressEnabled() {
 }
 function emitProgress(message) {
     if (progressEnabled())
-        process.stderr.write(`[drive] ${message}\n`);
+        process.stderr.write(forTerminal(`[drive] ${message}\n`, process.stderr));
 }
 function shouldStreamAgentStderr() {
     if (process.env.CW_NO_STREAM === "1" || process.env.CW_AGENT_STREAM === "0")

@@ -9,7 +9,7 @@ import { formatCommandHelp } from "../core/format/help.js";
 import { optionalArg } from "../core/util/cli-args.js";
 import { ASK, COMMANDS } from "../wiring/commands.js";
 import { CURRENT_COOL_WORKFLOW_VERSION } from "../core/version.js";
-import { bold, dim, red } from "../shell/term.js";
+import { bold, dim, forTerminal, red } from "../shell/term.js";
 import { styledHelp } from "./io.js";
 import { recoveryHint } from "../core/format/recovery-hint.js";
 
@@ -64,12 +64,12 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   await dispatch(args);
 }
 
-/** Broken pipe (`cw ... --json | head`): the reader has all it needs, so
- *  stop quietly with code 0; any other stream error is thrown again. */
+/** Broken pipe (`cw ... --json | head`): stop quietly with the command's own
+ *  exit code, or 1 when it was not done yet; any other error is thrown again. */
 function exitQuietOnEpipe(stream: NodeJS.WriteStream): void {
   stream.on("error", (error: NodeJS.ErrnoException) => {
-    if (error && error.code === "EPIPE") process.exit(0);
-    throw error;
+    if (error?.code !== "EPIPE") throw error;
+    setImmediate(() => process.exit(process.exitCode ?? 1));
   });
 }
 
@@ -77,11 +77,12 @@ function exitQuietOnEpipe(stream: NodeJS.WriteStream): void {
 export function main(argv: string[] = process.argv.slice(2)): Promise<void> {
   exitQuietOnEpipe(process.stdout);
   exitQuietOnEpipe(process.stderr);
-  return runCli(argv).catch((error: unknown) => {
-    // A broken pipe can also throw EPIPE from write itself: same quiet exit 0.
-    if ((error as NodeJS.ErrnoException | null)?.code === "EPIPE") return;
+  return runCli(argv).then(() => void (process.exitCode ??= 0)).catch((error: unknown) => {
+    // A broken pipe can also throw EPIPE from write itself: the same quiet stop.
+    if ((error as NodeJS.ErrnoException | null)?.code === "EPIPE") return void (process.exitCode ??= 1);
     const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`${bold("cw:", process.stderr)} ${red(message, process.stderr)}\n`);
+    // CW's messages are one line: a line break in one came in with a value.
+    process.stderr.write(`${bold("cw:", process.stderr)} ${red(process.stderr.isTTY ? forTerminal(message.replace(/\n/g, "\\u000a"), process.stderr) : message, process.stderr)}\n`);
     const hint = recoveryHint(message);
     if (hint) process.stderr.write(`  ${dim("Try:", process.stderr)} ${hint}\n`);
     process.exitCode = 1;

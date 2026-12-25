@@ -1,6 +1,6 @@
 // shell/commands/report-cli.ts — `cw report bundle` and `cw report verify-bundle`.
 import * as path from "node:path";
-import { cwdArg, optionalArg, pathFrom } from "../../core/util/cli-args.js";
+import { cwdArg, oneLine, optionalArg, pathFrom } from "../../core/util/cli-args.js";
 import { exportRun, verifyReportBundle } from "../run-export.js";
 import { loadRun } from "../run-store.js";
 import { repoFolder } from "../fs-atomic.js";
@@ -73,10 +73,10 @@ export function formatReportVerifyBundle(r) {
         for (const c of r.failedChecks) {
             // A short slug code goes in "[code]"; a whole error message (the
             // catch-all) gets its own indented line.
-            const isSlug = c.code !== undefined && c.code.length <= 40 && !c.code.includes(" ");
+            const isSlug = c.code !== undefined && c.code.length <= 40 && !/\s/.test(c.code);
             lines.push(`    - ${c.name}${isSlug ? ` [${c.code}]` : ""}`);
             if (c.code !== undefined && !isSlug)
-                lines.push(`      ${c.code}`);
+                lines.push(`      ${oneLine(c.code)}`);
         }
     }
     lines.push("");

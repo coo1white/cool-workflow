@@ -123,10 +123,11 @@ function createRenderer(opts = {}) {
   const env = opts.env || process.env;
   const stderr = opts.stderr || process.stderr;
   const label = String(opts.label || "agent"); // provider name, only for the end-of-run summary line
-  const interactive = streamEnabled(env) && Boolean(stderr.isTTY);
+  // TERM=dumb: a terminal that cannot show escapes cannot be redrawn, so it is as a pipe is here.
+  const interactive = streamEnabled(env) && Boolean(stderr.isTTY) && env.TERM !== "dumb";
   // Non-TTY default stays SILENT (CW's Rule of Silence). Plain append-only logging in non-TTY
   // is an explicit opt-in for CI debuggability — `CW_AGENT_STREAM=1`, mirroring CW_DRIVE_PROGRESS=1.
-  const plain = streamEnabled(env) && !stderr.isTTY && env.CW_AGENT_STREAM === "1";
+  const plain = streamEnabled(env) && !interactive && env.CW_AGENT_STREAM === "1";
   const verbose = env.CW_VERBOSE === "1" || env.CW_VERBOSE === "true";
   const color = colorOn(env, stderr);
   const paint = (code, text) => (color ? `${code}${text}${ANSI.reset}` : text);

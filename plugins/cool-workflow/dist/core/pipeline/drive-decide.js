@@ -1,5 +1,6 @@
 // core/pipeline/drive-decide.ts — the drive's pure decisions: which tasks may
 // run, retry or park, what the final status is. shell/drive.ts does the I/O.
+import { oneLine } from "../util/cli-args.js";
 export function makeStep(action, status, fields) {
     return { schemaVersion: 1, action, status, ...fields };
 }
@@ -110,7 +111,7 @@ export function shortHopReason(reason) {
     if (timeout)
         return `timed out after ${shortDuration(Number(timeout[1]))}`;
     const dash = reason.indexOf(" — ");
-    const tail = (dash >= 0 ? reason.slice(dash + 3) : reason).trim();
+    const tail = oneLine(dash >= 0 ? reason.slice(dash + 3) : reason).trim();
     return tail.length > 120 ? `${tail.slice(0, 119)}…` : tail;
 }
 export function hopRetryLine(label, phase, reason, attempts) {

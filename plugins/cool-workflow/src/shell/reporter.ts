@@ -1,6 +1,7 @@
 // shell/reporter.ts — the end-of-run summary (a real terminal only). stdout
 // never carries styling into a pipe.
 
+import { oneLine } from "../core/util/cli-args.js";
 import type { DriveResult } from "./drive.js";
 import { dim, green, yellow, nextHint, tryHint } from "./term.js";
 
@@ -27,7 +28,7 @@ export function formatQuickstartSummary(f: DriveResult & { why: string[] }, open
     }
     if (stopped) {
       // Say why, and the one command that goes on from here.
-      f.why.forEach((line, index) => lines.push(`  ${index === 0 ? `${dim("Why:", out)} ` : "     "}${line}`));
+      f.why.forEach((line, index) => lines.push(`  ${index === 0 ? `${dim("Why:", out)} ` : "     "}${oneLine(line)}`));
       lines.push(opened ? openedLine : `  ${tryHint("cw report --open", out)}`);
       lines.push(`  ${nextHint(`cw --resume --run ${f.runId}`, out)}`);
       return lines.join("\n");

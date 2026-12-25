@@ -4,6 +4,7 @@
 import { formatCommandHelp } from "../core/format/help.js";
 import type { CommandResult, CommandRow } from "../core/command.js";
 import { wantsJson } from "../core/util/cli-args.js";
+import { forTerminal } from "../shell/term.js";
 import { COMMANDS, findCommand } from "../wiring/commands.js";
 import { printJson, styledHelp } from "./io.js";
 import { CHECK_FLAGS, KNOWN_FLAGS, ParsedArgv, suggestCommand, VENDORS } from "./parseargv.js";
@@ -15,16 +16,16 @@ export function shouldRenderHuman(row: CommandRow, options: Record<string, unkno
 }
 
 function writeText(text: string): void {
-  process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+  process.stdout.write(forTerminal(text.endsWith("\n") ? text : `${text}\n`, process.stdout));
 }
 
 function render(result: CommandResult, row: CommandRow, options: Record<string, unknown>): void {
+  process.exitCode = result.exitCode ?? 0; // before the write, which may meet a broken pipe
   const useJson = row.jsonMode === "default" || (row.jsonMode === "flag" && wantsJson(options));
   if (shouldRenderHuman(row, options) && result.json !== undefined) writeText(row.humanRender!(result.json));
   else if (useJson && result.json !== undefined) printJson(result.json);
   else if (result.text !== undefined) writeText(result.text);
   else if (result.json !== undefined) printJson(result.json);
-  if (result.exitCode !== undefined) process.exitCode = result.exitCode;
 }
 
 /** A flag that no command reads is refused, never dropped. `cw check <command>`

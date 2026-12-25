@@ -25,6 +25,10 @@ const base = {
   SSL_CERT_FILE: "/etc/ca.pem",
   SSL_CERT_DIR: "/etc/certs",
   CLAUDE_CONFIG_DIR: "/home/u/.claude-alt",
+  USER: "u",
+  NO_COLOR: "1",
+  TERM: "dumb",
+  FORCE_COLOR: "1",
   CW_RELEASE_VERDICT_PRIVKEY: "/keys/verdict.key",
   CW_WORKBENCH_TOKEN: "tok",
   CW_CHECK_PRIVKEY: "/keys/check.key",
@@ -35,12 +39,14 @@ const passed = [
   "PATH", "HOME", "USER",
   "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
   "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CONFIG_DIR",
+  "NO_COLOR", "TERM",
 ];
 
 {
   const env = buildAgentChildEnv(base);
   for (const name of passed) assert.equal(env[name], base[name], `${name} forwarded with its value`);
   assert.equal(env.SECRET_THING, undefined, "unrelated var not forwarded");
+  assert.equal(env.FORCE_COLOR, undefined, "FORCE_COLOR would put color in the stdout CW reads");
   for (const name of ["CW_RELEASE_VERDICT_PRIVKEY", "CW_WORKBENCH_TOKEN", "CW_CHECK_PRIVKEY"]) {
     assert.equal(env[name], undefined, `${name} never forwarded`);
   }

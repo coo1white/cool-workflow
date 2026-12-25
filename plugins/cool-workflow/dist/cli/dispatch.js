@@ -2,6 +2,7 @@
 // result by the row's jsonMode.
 import { formatCommandHelp } from "../core/format/help.js";
 import { wantsJson } from "../core/util/cli-args.js";
+import { forTerminal } from "../shell/term.js";
 import { COMMANDS, findCommand } from "../wiring/commands.js";
 import { printJson, styledHelp } from "./io.js";
 import { CHECK_FLAGS, KNOWN_FLAGS, suggestCommand, VENDORS } from "./parseargv.js";
@@ -11,9 +12,10 @@ export function shouldRenderHuman(row, options, stream = process.stdout) {
     return row.jsonMode === "default" && !wantsJson(options) && Boolean(row.humanRender) && Boolean(stream.isTTY);
 }
 function writeText(text) {
-    process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    process.stdout.write(forTerminal(text.endsWith("\n") ? text : `${text}\n`, process.stdout));
 }
 function render(result, row, options) {
+    process.exitCode = result.exitCode ?? 0; // before the write, which may meet a broken pipe
     const useJson = row.jsonMode === "default" || (row.jsonMode === "flag" && wantsJson(options));
     if (shouldRenderHuman(row, options) && result.json !== undefined)
         writeText(row.humanRender(result.json));
@@ -23,8 +25,6 @@ function render(result, row, options) {
         writeText(result.text);
     else if (result.json !== undefined)
         printJson(result.json);
-    if (result.exitCode !== undefined)
-        process.exitCode = result.exitCode;
 }
 /** A flag that no command reads is refused, never dropped. `cw check <command>`
  *  is held to its own few, and to no word before its "--": else its receipt would be for another command. */

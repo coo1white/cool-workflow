@@ -8,9 +8,10 @@ import * as path from "node:path";
 import { agentCommandArgv, messageOf, NETWORK_ENV_NAMES, substituteAgentArg } from "../../core/util/cli-args.js";
 import { CW_NEVER_FORWARD_ENV } from "./local.js";
 const PROVIDER_KEY_ENV_RE = /^(CW_|ANTHROPIC_|CLAUDE_|OPENAI_|GEMINI_|DEEPSEEK_|CODEX_|GOOGLE_|COHERE_|MISTRAL_|OLLAMA_|AZURE_|AWS_)/i;
-const PLAIN_ENV_RE = /^(PATH|HOME|USER|XDG_(CONFIG|DATA|STATE|CACHE)_HOME)$/;
-/** PATH and HOME, provider-key and proxy env, and where a vendor CLI finds its
- *  own login in headless mode: USER and the XDG folders. Never a CW secret. */
+const PLAIN_ENV_RE = /^(PATH|HOME|USER|NO_COLOR|TERM|XDG_(CONFIG|DATA|STATE|CACHE)_HOME)$/;
+/** PATH and HOME, provider-key and proxy env, where a vendor CLI finds its own
+ *  login in headless mode (USER, the XDG folders), and what the agent's live
+ *  view may draw (NO_COLOR, TERM). Never a CW secret. */
 export function buildAgentChildEnv(baseEnv = process.env) {
     const passes = (key) => PLAIN_ENV_RE.test(key) || PROVIDER_KEY_ENV_RE.test(key) || NETWORK_ENV_NAMES.has(key);
     return Object.fromEntries(Object.entries(baseEnv).filter(([key]) => passes(key) && !CW_NEVER_FORWARD_ENV.has(key)));
