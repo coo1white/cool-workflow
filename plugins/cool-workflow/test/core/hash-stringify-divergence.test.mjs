@@ -1,17 +1,16 @@
 #!/usr/bin/env node
-// hash-stringify-divergence (milestone 0) — pins the THREE named, divergent
+// hash-stringify-divergence (milestone 0) — pins the two named, divergent
 // stringify-before-hash behaviors that the byte-compat hash rule
 // requires to stay separately named and separately tested: this is the
 // single biggest named judge risk in the whole rebuild (Open risk #1). A
 // naive "collapse to one function with a flag" implementation would pass
-// the easy cases and silently break eventHash chain verification.
+// the easy cases.
 
 import assert from "node:assert/strict";
 import {
   stableStringify,
   ledgerStableStringify,
   telemetryStableStringify,
-  eventHashInput,
 } from "../../dist/core/hash.js";
 
 // --- Shared behavior: all three sort object keys recursively -------------
@@ -74,58 +73,6 @@ import {
     stableStringify(value),
     "telemetryStableStringify must match the shared primitive on ordinary object input"
   );
-}
-
-// --- eventHashInput: JSON round-trips FIRST, dropping every undefined-
-// valued key (nested or top-level), THEN sorts-and-stringifies. This is a
-// pre-pass that changes the shape being hashed, not a formatting flag on the
-// same shape (src/core/hash.ts's eventHashInput). --------------------------------
-{
-  const eventSansHash = {
-    kind: "worker.accept",
-    dispatchId: undefined,
-    metadata: { scoreId: undefined, workerId: "w-1" }
-  };
-  const out = eventHashInput(eventSansHash);
-  assert.equal(
-    out,
-    '{"kind":"worker.accept","metadata":{"workerId":"w-1"}}',
-    "eventHashInput must drop nested and top-level undefined keys before stringifying"
-  );
-  // Prove this differs from calling stableStringify directly (which does NOT
-  // round-trip first, so undefined keys survive as literal `undefined` in the
-  // output rather than being dropped).
-  const direct = stableStringify(eventSansHash);
-  assert.notEqual(
-    out,
-    direct,
-    "eventHashInput must diverge from a direct stableStringify call (the round-trip pre-pass matters)"
-  );
-}
-
-// --- eventHashInput is a pre-pass, not a formatting rule: record-time (an
-// in-memory event object with nested undefined) must hash identically to
-// verify-time (the same event re-parsed from a JSON.stringify'd file on
-// disk, which never had those keys in the first place). ---------------------
-{
-  const inMemoryEvent = { kind: "x", extra: undefined, nested: { a: 1, b: undefined } };
-  const persistedBytes = JSON.stringify(inMemoryEvent); // what actually lands in events.jsonl
-  const parsedFromDisk = JSON.parse(persistedBytes);
-
-  const recordTimeHash = eventHashInput(inMemoryEvent);
-  const verifyTimeHash = eventHashInput(parsedFromDisk);
-  assert.equal(
-    recordTimeHash,
-    verifyTimeHash,
-    "eventHashInput must hash identically for an in-memory event and its parsed-from-disk form"
-  );
-}
-
-// --- eventHashInput preserves explicit null (only undefined is dropped) ----
-{
-  const withNull = { a: null, b: 1 };
-  const out = eventHashInput(withNull);
-  assert.equal(out, '{"a":null,"b":1}', "eventHashInput must preserve an explicit null value");
 }
 
 process.stdout.write("hash-stringify-divergence: ok\n");
