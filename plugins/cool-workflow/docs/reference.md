@@ -1684,3 +1684,5 @@ line. `npm run bump:version -- X.Y.0 --content` appends the next one.
 0.4.0
 
 0.5.0
+
+0.6.0
