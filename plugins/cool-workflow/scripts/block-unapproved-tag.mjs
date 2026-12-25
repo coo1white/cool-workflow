@@ -9,13 +9,63 @@
 // opt-in, backward compatible with repos that haven't set up signing yet.
 // Exit 2 blocks the tool call; stderr is fed back to the agent.
 //
+// The hook ships in the plugin, so it runs in every repository of every
+// plugin user. It acts only on cool-workflow's own repository (isCwRepo
+// below); a tag anywhere else is that user's business: exit 0, no output.
+//
 // (Node port of the former block-unapproved-tag.sh. The old bash version had
 // to shell out to `node -e` just to parse the stdin JSON — this runs as ONE
 // node process on the Bash-tool hot path. Behavior is kept line for line.)
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+
+const MARKETPLACE = ".claude-plugin/marketplace.json";
+
+// cool-workflow's own repository is the one whose root marketplace file is
+// named "cool-workflow". Another marketplace that lists or copies the plugin
+// has its own name there. The committed file is read too, so deleting or
+// breaking the one on disk does not turn the check off.
+function isCwRepo(root) {
+  const committed = () => spawnSync("git", ["-C", root, "show", `HEAD:${MARKETPLACE}`], { encoding: "utf8" }).stdout;
+  const onDisk = () => fs.readFileSync(path.join(root, MARKETPLACE), "utf8");
+  return [onDisk, committed].some((read) => {
+    try {
+      return JSON.parse(read()).name === "cool-workflow";
+    } catch {
+      return false;
+    }
+  });
+}
+
+// The root of the cool-workflow repository a command may act on, or "". The
+// folders looked at: where the hook runs, the session's folder, and each
+// folder the command itself names (`cd X && git tag`, `git -C X tag`, also
+// inside `bash -c "..."`). One of them being cool-workflow is enough.
+const NAMED_DIR_RE = /(?:^|[\s;&|("'`])(cd|pushd|-C|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE)[\s=]+(?:-[-LP]\s+)?("[^"]*"|'[^']*'|(?:\\.|[^\s;&|()\\])+)/g;
+function cwRepoRoot(command, sessionCwd) {
+  let here = "/";
+  try {
+    here = process.cwd();
+  } catch {
+    // The folder the hook started in is gone.
+  }
+  let dir = typeof sessionCwd === "string" && sessionCwd ? path.resolve(here, sessionCwd) : here;
+  const dirs = [here, dir];
+  for (const [, how, word] of [...command.matchAll(NAMED_DIR_RE)].slice(0, 100)) {
+    const name = word.replace(/^["']|["']$/g, "").replace(/\\(?=\s)/g, "").replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir());
+    const target = path.resolve(dir, name.replace(/\/\.git\/?$/, "") || "/");
+    dirs.push(target);
+    if (how === "cd" || how === "pushd") dir = target;
+  }
+  for (const d of new Set(dirs.filter((name) => fs.existsSync(name)))) {
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: d, encoding: "utf8" });
+    if (top.status === 0 && isCwRepo(top.stdout.trim())) return top.stdout.trim();
+  }
+  return "";
+}
 
 // Fail OPEN on ANY unexpected error (exit 0) — a hook hiccup must not block
 // every Bash call, that would be a much bigger regression than the narrow gap
@@ -34,8 +84,11 @@ function main(input) {
   // A parse failure or a shape mismatch is just "this wasn't a tag command"
   // (matches the old node -e parser: catch -> empty command -> allow, silently).
   let CMD = "";
+  let sessionCwd;
   try {
-    CMD = String(JSON.parse(input)?.tool_input?.command || "");
+    const hookInput = JSON.parse(input);
+    sessionCwd = hookInput?.cwd;
+    CMD = String(hookInput?.tool_input?.command || "");
   } catch {
     CMD = "";
   }
@@ -67,9 +120,8 @@ function main(input) {
   const PUSH_RE = /git\s+push\b.*(--mirror|--tags|refs\/tags|\s["']?v[0-9])/;
   if (!TAG_RE.test(CMD) && !PUSH_RE.test(CMD)) return 0;
 
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  if (top.status !== 0) return 0;
-  const REPO_ROOT = top.stdout.trim();
+  const REPO_ROOT = cwRepoRoot(CMD, sessionCwd);
+  if (!REPO_ROOT) return 0;
   function gitOut(args) {
     const r = spawnSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" });
     return r.status === 0 ? (r.stdout || "").trim() : "";

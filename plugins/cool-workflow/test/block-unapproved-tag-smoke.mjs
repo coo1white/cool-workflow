@@ -8,6 +8,7 @@
 //  - add only the gate marker                 -> must still BLOCK (no verdict)
 //  - add gate marker + APPROVED verdict       -> must ALLOW (exit 0)
 //  - feed a non-tag command                   -> must ALLOW (exit 0)
+//  - feed a tag command in another repository -> must ALLOW, with no output
 // The valid-JSON cases also prove the stdin JSON parser works (the hook is
 // pure node now, so a missing jq can never make it silently fail open).
 // Portable: node + git only, isolated tmpdir.
@@ -41,6 +42,11 @@ fs.writeFileSync(path.join(dir, "README.md"), "x\n");
 const fixtureScriptsDir = path.join(dir, "plugins", "cool-workflow", "scripts");
 fs.mkdirSync(fixtureScriptsDir, { recursive: true });
 fs.copyFileSync(VERIFY_SCRIPT, path.join(fixtureScriptsDir, "verify-verdict-signature.mjs"));
+// The hook knows cool-workflow's own repository by its root marketplace file.
+// Copy the real one: were it renamed, every BLOCK case below would fail here.
+const MARKETPLACE = path.join(".claude-plugin", "marketplace.json");
+fs.mkdirSync(path.join(dir, ".claude-plugin"));
+fs.copyFileSync(path.resolve(import.meta.dirname, "..", "..", "..", MARKETPLACE), path.join(dir, MARKETPLACE));
 git(["add", "-A"]);
 git(["commit", "-q", "-m", "init"]);
 const sha = git(["rev-parse", "HEAD"]);
@@ -193,6 +199,46 @@ assert.equal(runHook({ command: "ls -la" }).code, 0, "unrelated command must be 
     const r = runHook({ command });
     assert.equal(r.code, 2, `must block an unreviewed tag command: ${command}`);
   }
+}
+// ---- Any other repository -> ALLOW, silently. The hook ships in the plugin,
+// so before this it blocked `git tag v1.0.0` in every repository of every
+// plugin user. The second one is a marketplace of the user's own that lists a
+// copy of the plugin: still not cool-workflow's repository. ----
+const otherRepo = tmpDir("cw-hook-other-");
+{
+  clearMarkers();
+  const market = tmpDir("cw-hook-market-");
+  fs.mkdirSync(path.join(market, ".claude-plugin"));
+  fs.writeFileSync(path.join(market, MARKETPLACE), JSON.stringify({ name: "my-tools", plugins: [{ name: "cool-workflow", source: "./plugins/cool-workflow" }] }));
+  fs.cpSync(path.join(dir, "plugins"), path.join(market, "plugins"), { recursive: true });
+  for (const cwd of [otherRepo, market]) {
+    for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"]]) {
+      assert.equal(spawnSync("git", args, { cwd }).status, 0, `git ${args.join(" ")}`);
+    }
+    for (const command of ["git tag v1.0.0", "git tag -a v1.0.0 -m x", "git push origin v1.0.0", "git push --tags"]) {
+      const input = JSON.stringify({ tool_name: "Bash", cwd, tool_input: { command } });
+      const r = spawnSync(process.execPath, [HOOK], { cwd, input, encoding: "utf8" });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], `must leave another repository alone: ${command}`);
+    }
+  }
+}
+// ---- cool-workflow's repository stays gated when the command reaches it from
+// another folder, and when its marketplace file is gone or broken on disk ----
+{
+  const from = (cwd, extra) => spawnSync(process.execPath, [HOOK], { cwd, input: JSON.stringify({ tool_name: "Bash", ...extra }), encoding: "utf8" }).status;
+  for (const command of [`cd ${dir} && git tag v9.9.9`, `cd "${dir}/plugins" && git tag v9.9.9`, `git -C ${dir} tag v9.9.9`, `git --git-dir=${dir}/.git tag v9.9.9`, `cd ${path.dirname(dir)} && cd ${path.basename(dir)} && git push --tags`,
+    `cd -- ${dir} && git tag v9.9.9`, `pushd ${dir} && git tag v9.9.9`, `bash -c 'cd ${dir} && git tag v9.9.9'`, `bash -c "cd ${dir} && git tag v9.9.9"`, `GIT_DIR=${dir}/.git git tag v9.9.9`]) {
+    assert.equal(from(otherRepo, { tool_input: { command } }), 2, `must block a tag that reaches cool-workflow: ${command}`);
+  }
+  assert.equal(from(otherRepo, { cwd: dir, tool_input: { command: "git tag v9.9.9" } }), 2, "the session's folder in the hook input counts too");
+  fs.writeFileSync(path.join(dir, MARKETPLACE), "{");
+  assert.equal(runHook({ command: "git tag v9.9.9" }).code, 2, "a broken marketplace file on disk must not turn the hook off");
+  fs.rmSync(path.join(dir, MARKETPLACE));
+  assert.equal(runHook({ command: "git tag v9.9.9" }).code, 2, "a deleted marketplace file must not turn the hook off");
+  fs.mkdirSync(path.join(dir, MARKETPLACE));
+  assert.equal(runHook({ command: "git tag v9.9.9" }).code, 2, "a folder in place of the marketplace file must not turn the hook off");
+  fs.rmdirSync(path.join(dir, MARKETPLACE));
+  git(["checkout", "-q", "--", "."]);
 }
 // A read-only `git tag -l` / `--list` creates no tag and must stay allowed.
 {

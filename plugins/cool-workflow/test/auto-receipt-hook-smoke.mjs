@@ -8,6 +8,8 @@
 //   a compound command, a non-test command, an opt-out, a missing `cw` and
 //   bad input are left alone (exit 0, no output);
 //   hooks/hooks.json runs it on Bash next to the tag guard;
+//   a `cw` that is not this tool, or is too old for --tee, and a test program
+//   that is only a shell function, leave the command alone;
 //   end to end: the rewritten command, run by a shell in a temp git repo,
 //   passes the test's stdout, stderr and exit code through and leaves a
 //   receipt in .cw/receipts/.
@@ -27,7 +29,10 @@ const HOOK = path.join(ROOT, "scripts", "auto-receipt-hook.mjs");
 // A `cw` on PATH that runs this checkout's CLI.
 const bin = tmpDir("cw-auto-receipt-bin-");
 writeProgram(bin, "cw", `const r = require("node:child_process").spawnSync(process.execPath, [${JSON.stringify(CLI)}, ...process.argv.slice(2)], { stdio: "inherit" });\nprocess.exit(r.status ?? 1);\n`);
-const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, NO_COLOR: "1" };
+// The hook looks for the test program on PATH; the host may lack some of these.
+const programs = tmpDir("cw-auto-receipt-programs-");
+for (const name of ["npm", "npx", "pnpm", "yarn", "bun", "pytest", "go", "cargo", "make"]) writeProgram(programs, name, "");
+const env = { ...process.env, PATH: [bin, process.env.PATH, programs].join(path.delimiter), NO_COLOR: "1" };
 delete env.CW_AUTO_RECEIPT;
 delete env.CW_CHECK_PRIVKEY;
 delete env.CW_CHECK_PUBKEY;
@@ -60,6 +65,16 @@ for (const command of [
 ]) assert.equal(hook(command), null, `${JSON.stringify(command)} should not be rewritten`);
 for (const value of ["off", "OFF", "0", "false"]) assert.equal(hook("npm test", { CW_AUTO_RECEIPT: value }), null, `CW_AUTO_RECEIPT=${value} turns it off`);
 assert.equal(hook("npm test", { PATH: path.dirname(process.execPath) }), null, "no cw on PATH: no rewrite");
+// Another tool named cw, a cw from before --tee, and a program that is no file on PATH.
+const justNode = tmpDir("cw-auto-receipt-node-");
+fs.symlinkSync(process.execPath, path.join(justNode, "node"));
+for (const [what, body] of [["another tool", 'console.error("cw: unknown command check"); process.exit(1);\n'], ["cw 0.4.8", 'console.log("cw check\\n\\n  cw check -- <command>");\n']]) {
+  const other = tmpDir("cw-auto-receipt-other-");
+  writeProgram(other, "cw", body);
+  assert.equal(hook("npm test", { PATH: [other, programs, justNode].join(path.delimiter) }), null, `${what} on PATH as cw: no rewrite`);
+}
+assert.ok(hook("yarn test", { PATH: [bin, programs, justNode].join(path.delimiter) }), "yarn is on PATH: rewritten");
+assert.equal(hook("yarn test", { PATH: [bin, justNode].join(path.delimiter) }), null, "yarn is a shell function, not a program: no rewrite");
 assert.equal(hook("npm test", {}, "Edit"), null, "only the Bash tool");
 assert.equal(hook("", {}, "Bash", "not json"), null, "bad input fails open");
 
