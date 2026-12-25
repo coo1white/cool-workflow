@@ -3,16 +3,15 @@
 // `cw: <message>` / `  Try: <hint>` on stderr. Color is TTY/env-gated
 // (shell/term.ts); conformance pipes with NO_COLOR=1.
 
-import { parseArgv, suggestCommand } from "./parseargv.js";
+import { parseArgv, suggestCommand, VENDORS } from "./parseargv.js";
 import { dispatch, runRow } from "./dispatch.js";
 import { formatCommandHelp } from "../core/format/help.js";
+import { optionalArg } from "../core/util/cli-args.js";
 import { ASK, COMMANDS } from "../wiring/commands.js";
 import { CURRENT_COOL_WORKFLOW_VERSION } from "../core/version.js";
 import { bold, dim, red } from "../shell/term.js";
 import { styledHelp } from "./io.js";
 import { recoveryHint } from "../core/format/recovery-hint.js";
-
-const VENDORS = ["claude", "codex", "gemini", "opencode", "deepseek", "muse", "copilot", "antigravity", "grok"];
 
 export async function runCli(argv: string[] = process.argv.slice(2)): Promise<void> {
   const args = parseArgv(argv);
@@ -42,10 +41,14 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   if (args.options.quiet) process.env.CW_DRIVE_PROGRESS = "0";
 
   // `cw <verb> --help` / `-h` -> per-command help.
-  if ((args.options.help || args.options.h) && args.command && !args.command.startsWith("-")) {
+  if ((args.options.help || args.options.h) && args.command && args.command !== "help" && !args.command.startsWith("-")) {
     process.stdout.write(formatCommandHelp(args.command, suggestCommand, COMMANDS));
     return;
   }
+
+  // An empty one (an unset shell variable) is refused, never swapped for the
+  // current folder or the newest run.
+  for (const key of ["dir", "repo", "cwd", "run", "runId"]) if (key in args.options && !optionalArg(args.options[key])) throw new Error(`--${key} needs a value`);
 
   // -q / --question, or a leading --resume: the ask row.
   if (args.command === "-q" || args.command === "--question") {

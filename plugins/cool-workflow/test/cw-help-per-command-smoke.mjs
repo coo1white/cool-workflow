@@ -37,6 +37,9 @@ const unknown = run(["help", "definitely-not-a-cmd"]);
 assert.match(unknown, /Unknown command: definitely-not-a-cmd/, "unknown verb is named");
 assert.match(unknown, /cw help/, "unknown verb points back to the full help");
 
+// Help on help is the front page, not "Unknown command: help".
+for (const args of [["help", "help"], ["help", "--help"], ["help", "-h"]]) assert.equal(run(args), run(["help"]), `cw ${args.join(" ")}`);
+
 // Bare `cw help` still prints the general help and advertises per-command help.
 const general = run(["help"]);
 assert.match(general, /Cool Workflow/, "general help still renders");

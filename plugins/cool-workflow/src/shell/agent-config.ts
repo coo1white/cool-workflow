@@ -29,7 +29,7 @@ function trimmed(value: unknown): string | undefined {
 }
 
 function asStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
+  if (!Array.isArray(value)) return typeof value === "string" && value ? [value] : undefined;
   const out = value.map((entry) => String(entry));
   return out.length ? out : undefined;
 }

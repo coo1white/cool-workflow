@@ -6,7 +6,7 @@ import type { CommandResult, CommandRow } from "../core/command.js";
 import { wantsJson } from "../core/util/cli-args.js";
 import { COMMANDS, findCommand } from "../wiring/commands.js";
 import { printJson, styledHelp } from "./io.js";
-import { ParsedArgv, suggestCommand } from "./parseargv.js";
+import { CHECK_FLAGS, KNOWN_FLAGS, ParsedArgv, suggestCommand, VENDORS } from "./parseargv.js";
 
 /** A "default" row prints its human view only on a real TTY without
  *  --json; every pipe gets the same JSON bytes. Color env never picks the mode. */
@@ -27,8 +27,25 @@ function render(result: CommandResult, row: CommandRow, options: Record<string, 
   if (result.exitCode !== undefined) process.exitCode = result.exitCode;
 }
 
+/** A flag that no command reads is refused, never dropped. `cw check <command>`
+ *  is held to its own few, and to no word before its "--": else its receipt would be for another command. */
+function refuseUnknownFlag(row: CommandRow, args: ParsedArgv): void {
+  const isCheck = row.path.join(" ") === "check";
+  const names = isCheck ? CHECK_FLAGS : KNOWN_FLAGS;
+  const unknown = [...args.flags].find(([name]) => !names.has(name));
+  const form = '"--" before the command: cw check -- <command> [args...]';
+  if (!unknown && isCheck && args.wordsBefore) throw new Error(`"${args.positionals[0]}" stands before "--". Put ${form}`);
+  if (!unknown) return;
+  const word = unknown[1].replace(/^-+/, "");
+  // With no "--" the flag is most likely the command's own ("node --test"): no guess.
+  const near = isCheck && args.wordsBefore === undefined ? undefined : names.has(`agent-${word}`) ? `agent-${word}` : suggestCommand(word, [...names].filter((name) => name[0] === word[0] && /^[a-z-]{2,}$/.test(name)));
+  const hint = near ? `. Did you mean: ${VENDORS.includes(near) ? "-" : "--"}${near}?` : isCheck ? "." : "";
+  throw new Error(`Unknown flag: ${unknown[1]}${hint}${isCheck ? ` For a flag of the command itself, put ${form}` : ""}`);
+}
+
 /** Run one row; `consumed` positionals were path tokens after the verb. */
 export async function runRow(row: CommandRow, args: ParsedArgv, consumed = 0): Promise<void> {
+  refuseUnknownFlag(row, args);
   const result = await row.handler({ positionals: args.positionals.slice(consumed), options: args.options });
   render(result, row, args.options);
 }
@@ -40,7 +57,7 @@ export async function dispatch(args: ParsedArgv): Promise<void> {
   const one = findCommand([args.command]);
   if (one) return runRow(one, args);
   if (args.command === "" || args.command === "help") {
-    process.stdout.write(args.command === "help" && sub ? formatCommandHelp(sub, suggestCommand, COMMANDS) : styledHelp());
+    process.stdout.write(args.command === "help" && sub && sub !== "help" ? formatCommandHelp(sub, suggestCommand, COMMANDS) : styledHelp());
     return;
   }
   const hint = suggestCommand(args.command);

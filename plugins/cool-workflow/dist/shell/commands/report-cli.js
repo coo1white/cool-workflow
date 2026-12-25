@@ -3,13 +3,14 @@ import * as path from "node:path";
 import { cwdArg, optionalArg } from "../../core/util/cli-args.js";
 import { exportRun, verifyReportBundle } from "../run-export.js";
 import { loadRun } from "../run-store.js";
+import { repoFolder } from "../fs-atomic.js";
 import { bold, checkGlyph } from "../term.js";
 const SYSTEM_DIRS = /^\/(etc|bin|sbin|usr|Library|System|Applications|boot|dev|proc|sys|root|var\/log|var\/run)\//;
 export function reportBundleCli(runId, args) {
     if (!runId)
         throw new Error("report bundle requires a run id (cw report bundle <run-id>)");
     const base = cwdArg(args);
-    const run = loadRun(runId, base);
+    const run = loadRun(runId, repoFolder(args));
     const output = optionalArg(args.output || args.path || args.archive) || `${runId}.cwrun.json`;
     const outputPath = path.resolve(base, output);
     if (SYSTEM_DIRS.test(outputPath)) {

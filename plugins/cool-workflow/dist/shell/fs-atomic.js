@@ -2,6 +2,7 @@
 // file locks made with link(2), single-winner where O_EXCL was seen not to be.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { cwdArg } from "../core/util/cli-args.js";
 export function writeJson(file, value, options = {}) {
     writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`, options);
 }
@@ -18,6 +19,13 @@ export function writeFileAtomic(file, text, options = {}) {
         fs.closeSync(fd);
     }
     fs.renameSync(tmp, file);
+}
+/** The folder a command reads: --repo (under --cwd, as `cw -q` takes it), else the current one. No folder there is an error, not "no runs yet". */
+export function repoFolder(args) {
+    const repo = path.resolve(cwdArg(args), typeof args.repo === "string" ? args.repo : ".");
+    if (!fs.statSync(repo, { throwIfNoEntry: false })?.isDirectory())
+        throw new Error(`${repo} is not a folder. Pass --repo <path> to a project folder.`);
+    return repo;
 }
 /** One file-name segment from a task id; `:` stays (worker-map:x). */
 export function safeFileName(value) {

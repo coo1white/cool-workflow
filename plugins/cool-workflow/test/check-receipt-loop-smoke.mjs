@@ -72,6 +72,13 @@ const missing = run(["check", "show", "rc-0000000000000000"]);
 assert.equal(missing.status, 1);
 assert.equal(json(missing).code, "receipt-not-found");
 assert.equal(json(missing).next, "cw check list");
+// A --repo that is no folder is refused; it used to read as "no receipts".
+for (const [flag, bad, ...words] of [["--repo", "no-such-folder", "list"], ["--cwd", "no-such-folder", "list"], ["-d", "pass.mjs", "list"], ["--repo", "no-such-folder", "show", passed.id]]) {
+  const r = run(["check", ...words, flag, bad]);
+  assert.deepEqual([r.status, r.stdout], [1, ""]);
+  assert.equal(r.stderr, `cw: ${path.join(repo, bad)} is not a folder. Pass --repo <path> to a project folder.\n`);
+}
+assert.ok(!fs.existsSync(path.join(repo, "no-such-folder")), "nothing is made there");
 
 // A stub agent that cites one receipt in every result.
 function stubCiting(evidence) {

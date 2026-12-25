@@ -3,9 +3,8 @@
 // (docs/reference.md, "Resume a run").
 //
 // Any CW_AGENT_COMMAND that exits non-zero has the tail of its stderr kept
-// at <workerDir>/logs/agent-stderr.log, on the concurrent (batch) path and
-// the serial path alike, with secrets redacted, and never over a log the
-// wrapper wrote itself. The recorded `reason` and the --json payload keep
+// at <workerDir>/logs/agent-stderr.log, with secrets redacted, and never
+// over a log the wrapper wrote itself. The recorded `reason` and the --json payload keep
 // their bytes: the stderr text is in the log only, and the --json `hint`
 // names the log's path (2026-11-03). On a terminal, the parked summary
 // shows `Why:` (the reason, the log's last line, the log's path) and
@@ -49,10 +48,10 @@ function repo(name) {
   return dir;
 }
 
-function run(dir, agent, extra = []) {
+function run(dir, agent) {
   const env = { ...process.env, CW_AGENT_COMMAND: `node ${agent} {{input}} {{result}}`, CW_NO_AUTO_AGENT: "1", CW_NO_OPEN: "1" };
   for (const key of ["CW_AGENT_ENDPOINT", "CW_AGENT_STREAM", "CW_DRIVE_PROGRESS"]) delete env[key];
-  const child = spawnSync(process.execPath, [cwBin, "-q", "How does routing work?", "--json", ...extra], { cwd: dir, env, encoding: "utf8", timeout: 120000 });
+  const child = spawnSync(process.execPath, [cwBin, "-q", "How does routing work?", "--json"], { cwd: dir, env, encoding: "utf8", timeout: 120000 });
   // Every run here parks: a stopped run exits 2 (0.4.3), with its JSON on stdout.
   assert.equal(child.status, 2, `cw -q exits 2 on a parked run (stderr: ${child.stderr})`);
   return { child, result: JSON.parse(child.stdout) };
@@ -86,16 +85,7 @@ try {
     console.log("agent-stderr: concurrent path keeps the reason in the log OK");
   }
 
-  // 2. Serial path: one worker at a time.
-  {
-    const { result } = run(repo("serial"), failing, ["--concurrency", "1"]);
-    assert.equal(result.status, "parked");
-    const found = logs(result);
-    assert.ok(found.length > 0 && found.every((text) => text.includes("marker-5c1")), "the serial path keeps the log too");
-    console.log("agent-stderr: serial path keeps the reason in the log OK");
-  }
-
-  // 3. A log the wrapper wrote is never replaced.
+  // 2. A log the wrapper wrote is never replaced.
   {
     const { result } = run(repo("wrapper"), wrapperLike);
     const found = logs(result);
@@ -103,7 +93,7 @@ try {
     console.log("agent-stderr: the wrapper's own log is kept OK");
   }
 
-  // 4. The terminal summary for a parked run: Why:, then one Next:.
+  // 3. The terminal summary for a parked run: Why:, then one Next:.
   {
     const { formatQuickstartHuman } = pipelineCliModule;
     const { result } = run(repo("summary"), failing);

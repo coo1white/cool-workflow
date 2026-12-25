@@ -2,14 +2,14 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { judgeReceipt, receiptOutcome } from "../../core/trust/receipt.js";
-import { cwdArg } from "../../core/util/cli-args.js";
+import { repoFolder } from "../fs-atomic.js";
 import { checkPublicKey, judgeStoredReceipt, listReceipts, loadReceipt, readCodeState, runCheck, saveReceipt } from "../receipt-io.js";
 import { green, red, yellow } from "../term.js";
 const USAGE = "Usage: cw check -- <command> [args...]  (for one: cw check -- npm test)";
 export async function checkRunCli(positionals, options) {
     if (!positionals.length)
         throw new Error(USAGE);
-    const repo = cwdArg(options, ["repo", "cwd"]);
+    const repo = repoFolder(options);
     const tee = Boolean(options.tee);
     const receipt = await runCheck(positionals, { repo, tee, echo: !tee && !options.quiet && Boolean(process.stderr.isTTY) });
     const file = saveReceipt(repo, receipt);
@@ -51,7 +51,7 @@ export function formatCheckRun(json) {
     return `${green("✓")} passed: ${what} — receipt ${r.id}. Cite it as ${r.cite}. Next: ${r.next}`;
 }
 export function checkListCli(options) {
-    return listReceipts(cwdArg(options, ["repo", "cwd"]));
+    return listReceipts(repoFolder(options));
 }
 export function formatCheckList(json) {
     const entries = json;
@@ -65,7 +65,7 @@ export function checkShowCli(id, options) {
     if (!id)
         throw new Error("Usage: cw check show <receipt-id>  (see the ids with: cw check list)");
     const clean = id.replace(/^receipt:/, "");
-    const repo = cwdArg(options, ["repo", "cwd"]);
+    const repo = repoFolder(options);
     const verdict = judgeStoredReceipt(repo, clean);
     const raw = loadReceipt(repo, clean);
     const json = { id: clean, cite: `receipt:${clean}`, usable: verdict.ok, code: verdict.code || null, reason: verdict.reason, next: verdict.next, receipt: verdict.code === "receipt-not-found" ? null : raw };

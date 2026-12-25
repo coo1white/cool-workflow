@@ -67,6 +67,13 @@ caseMain(() => {
     assert.ok(payload.runId, `${flag}: a run id must still be minted`);
   }
 
+  // A vendor flag before the question does not take the question.
+  const before = run(["-q", "-claude", "hi there", "--json"], { cwd: repo, env: NARROW_PATH });
+  assert.equal(before.status, 2, `${before.stdout}\n${before.stderr}`);
+  const beforePayload = JSON.parse(before.stdout);
+  assert.equal(beforePayload.agentConfigured, true);
+  assert.match(fs.readFileSync(beforePayload.reportPath, "utf8"), /hi there/, "the question after -claude is the one asked");
+
   // -a / --agent-command short alias: passing an explicit (bogus) command
   // template directly also flips agentConfigured to true, the same way.
   const explicit = run(

@@ -39,7 +39,7 @@ export const COMMANDS = [
         ],
         handler: ({ positionals, options }) => {
             const view = reportView();
-            const runId = view.resolveReportRunId(positionals[0], options);
+            const runId = view.resolveReportRunId(positionals[0] || optionalArg(options.run || options.runId), options);
             if (!runId)
                 return { json: { runId: null }, text: 'No run yet. Try: cw -q "<question>"\n' };
             if (options.open) {
@@ -63,7 +63,7 @@ export const COMMANDS = [
             { name: "--extract-report FILE", summary: "Also write report.md to FILE" },
         ],
         handler: ({ positionals, options }) => {
-            const result = reportCli().reportBundleCli(positionals[0] || optionalArg(options.run) || "", options);
+            const result = reportCli().reportBundleCli(positionals[0] || optionalArg(options.run || options.runId) || "", options);
             return { json: result, exitCode: result.ok ? undefined : 1 };
         },
         humanRender: (json) => reportCli().formatReportBundle(json),

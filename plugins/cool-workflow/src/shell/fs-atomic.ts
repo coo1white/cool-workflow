@@ -3,6 +3,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { cwdArg } from "../core/util/cli-args.js";
 
 export function writeJson(file: string, value: unknown, options: { durable?: boolean } = {}): void {
   writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`, options);
@@ -19,6 +20,13 @@ export function writeFileAtomic(file: string, text: string, options: { durable?:
     fs.closeSync(fd);
   }
   fs.renameSync(tmp, file);
+}
+
+/** The folder a command reads: --repo (under --cwd, as `cw -q` takes it), else the current one. No folder there is an error, not "no runs yet". */
+export function repoFolder(args: Record<string, unknown>): string {
+  const repo = path.resolve(cwdArg(args), typeof args.repo === "string" ? args.repo : ".");
+  if (!fs.statSync(repo, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`${repo} is not a folder. Pass --repo <path> to a project folder.`);
+  return repo;
 }
 
 /** One file-name segment from a task id; `:` stays (worker-map:x). */

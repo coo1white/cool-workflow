@@ -56,6 +56,8 @@ try {
   const flagWithArgs = resolveAgentConfig({ agentCommand: "x", agentArgs: ["--a", "{{input}}"] }, baseEnv);
   assert.equal(flagWithArgs.command, "x");
   assert.deepEqual(flagWithArgs.args, ["--a", "{{input}}"]);
+  // One --agent-args is a plain string; it used to be dropped, where two were passed on.
+  assert.deepEqual(resolveAgentConfig({ "agent-command": "x", "agent-args": "--a" }, baseEnv).args, ["--a"]);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
