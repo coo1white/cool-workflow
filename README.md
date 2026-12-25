@@ -8,6 +8,11 @@
 
 </div>
 
+> **Cool Workflow is no longer maintained.** Version 0.6.0 is the last release.
+> No more features, fixes or security updates will come. After this release the
+> repository is archived: you can still read, fork and use the code under its
+> license, but issues and pull requests are closed.
+
 ```text
 cw -q "How does auth work?"               →  report.md: the answer, each claim cited as file.ts:42
 cw check -- npm test                      →  ✓ passed: npm test (exit 0 at 1a2b3c4) — receipt rc-…
